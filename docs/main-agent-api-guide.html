@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>主智能体 API 调用指南</title>
+    <style>
+        :root {
+            --bg: #f8f9fa;
+            --card-bg: #ffffff;
+            --text: #333333;
+            --border: #e0e0e0;
+            --code-bg: #f1f3f5;
+            --accent: #1677ff;
+            --green: #52c41a;
+            --orange: #fa8c16;
+            --tag-bg: #e6f4ff;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.7;
+            padding: 40px 20px;
+        }
+        .container {
+            max-width: 960px;
+            margin: 0 auto;
+        }
+        h1 {
+            font-size: 28px;
+            margin-bottom: 8px;
+            color: #111;
+        }
+        .subtitle {
+            color: #888;
+            margin-bottom: 32px;
+            font-size: 14px;
+        }
+        h2 {
+            font-size: 20px;
+            margin: 36px 0 16px;
+            padding-bottom: 8px;
+            border-bottom: 2px solid var(--accent);
+        }
+        h3 {
+            font-size: 16px;
+            margin: 20px 0 10px;
+        }
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 24px;
+            margin-bottom: 20px;
+        }
+        .endpoint {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 13px;
+            font-weight: 600;
+            margin-right: 8px;
+        }
+        .method-post {
+            background: #e6f4ff;
+            color: var(--accent);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 12px 0;
+        }
+        th, td {
+            text-align: left;
+            padding: 8px 12px;
+            border-bottom: 1px solid var(--border);
+            font-size: 14px;
+        }
+        th {
+            background: var(--code-bg);
+            font-weight: 600;
+        }
+        pre {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 16px 20px;
+            border-radius: 6px;
+            overflow-x: auto;
+            font-family: "Fira Code", "Cascadia Code", Consolas, monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            margin: 12px 0;
+        }
+        pre .keyword { color: #569cd6; }
+        pre .string { color: #ce9178; }
+        pre .comment { color: #6a9955; }
+        pre .number { color: #b5cea8; }
+        pre .type { color: #4ec9b0; }
+        pre .method { color: #dcdcaa; }
+        pre .annotation { color: #c586c0; }
+        code {
+            background: var(--code-bg);
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-family: "Fira Code", "Cascadia Code", Consolas, monospace;
+            font-size: 13px;
+        }
+        .note {
+            background: #fffbe6;
+            border-left: 4px solid var(--orange);
+            padding: 12px 16px;
+            border-radius: 4px;
+            margin: 16px 0;
+            font-size: 14px;
+        }
+        .info {
+            background: var(--tag-bg);
+            border-left: 4px solid var(--accent);
+            padding: 12px 16px;
+            border-radius: 4px;
+            margin: 16px 0;
+            font-size: 14px;
+        }
+        .toc {
+            list-style: none;
+            padding: 0;
+        }
+        .toc li {
+            margin: 6px 0;
+        }
+        .toc a {
+            color: var(--accent);
+            text-decoration: none;
+        }
+        .toc a:hover { text-decoration: underline; }
+        .step {
+            display: flex;
+            align-items: flex-start;
+            margin: 12px 0;
+        }
+        .step-num {
+            background: var(--accent);
+            color: #fff;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            text-align: center;
+            line-height: 24px;
+            font-size: 13px;
+            font-weight: 600;
+            flex-shrink: 0;
+            margin-right: 10px;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+
+<h1>主智能体 API 调用指南</h1>
+<p class="subtitle">适用于定时任务、后台脚本等非前端场景调用主智能体</p>
+
+<ul class="toc">
+    <li><a href="#overview">1. 概述</a></li>
+    <li><a href="#invoke">2. 发起调用（异步）</a></li>
+    <li><a href="#query">3. 查询结果</a></li>
+    <li><a href="#code-examples">4. 代码示例</a></li>
+    <li><a href="#summary">5. 调用流程图</a></li>
+</ul>
+
+<!-- ==================== 1. 概述 ==================== -->
+<h2 id="overview">1. 概述</h2>
+
+<div class="info">
+    调用分为两步：<strong>发起调用 → 拿到 threadId → 轮询查询结果</strong>。<br>
+    发起调用是异步的，会立即返回 <code>threadId</code>，智能体在后台执行，结果持久化到数据库。
+</div>
+
+<table>
+    <tr><th>项目</th><th>值</th></tr>
+    <tr><td>服务地址</td><td><code>http://&lt;host&gt;:9966</code></td></tr>
+    <tr><td>Context Path</td><td><code>/agent-flyfish</code></td></tr>
+    <tr><td>Agent ID</td><td><code>mainAgent</code></td></tr>
+</table>
+
+<!-- ==================== 2. 发起调用 ==================== -->
+<h2 id="invoke">2. 发起调用（异步）</h2>
+
+<div class="card">
+    <span class="endpoint method-post">POST</span>
+    <code>/agent-flyfish/ai/agui/run/session/chat/mainAgent</code>
+</div>
+
+<h3>请求参数</h3>
+
+<table>
+    <tr><th>字段</th><th>类型</th><th>必填</th><th>说明</th></tr>
+    <tr><td><code>threadId</code></td><td>String</td><td>是</td><td>会话 ID，同一会话多次调用可保持上下文。建议用 UUID，定时任务场景每次可用新 ID</td></tr>
+    <tr><td><code>runId</code></td><td>String</td><td>是</td><td>单次运行 ID，用于追踪本次调用，建议用 UUID</td></tr>
+    <tr><td><code>messages</code></td><td>Array</td><td>是</td><td>消息列表，定时任务场景一般只传一条用户消息</td></tr>
+    <tr><td><code>messages[].role</code></td><td>String</td><td>是</td><td>消息角色：<code>user</code> / <code>assistant</code> / <code>system</code></td></tr>
+    <tr><td><code>messages[].content</code></td><td>String</td><td>是</td><td>消息文本内容</td></tr>
+</table>
+
+<h3>请求示例</h3>
+
+<pre>POST /agent-flyfish/ai/agui/run/session/chat/mainAgent
+Content-Type: application/json
+
+{
+  <span class="string">"threadId"</span>: <span class="string">"schedule-20260603-001"</span>,
+  <span class="string">"runId"</span>: <span class="string">"run-abc123"</span>,
+  <span class="string">"messages"</span>: [
+    {
+      <span class="string">"role"</span>: <span class="string">"user"</span>,
+      <span class="string">"content"</span>: <span class="string">"帮我分析一下最近的工作安排"</span>
+    }
+  ]
+}</pre>
+
+<h3>响应</h3>
+
+<pre>{
+  <span class="string">"code"</span>: <span class="number">200</span>,
+  <span class="string">"data"</span>: <span class="string">"schedule-20260603-001"</span>,
+  <span class="string">"message"</span>: <span class="string">"success"</span>
+}</pre>
+
+<div class="note">
+    <strong>注意：</strong>响应中的 <code>data</code> 就是 <code>threadId</code>，此时智能体还在后台异步执行。<br>
+    需要拿着这个 <code>threadId</code> 去查询最终结果。
+</div>
+
+<!-- ==================== 3. 查询结果 ==================== -->
+<h2 id="query">3. 查询结果</h2>
+
+<div class="card">
+    <span class="endpoint method-post">POST</span>
+    <code>/agent-flyfish/ai/agui/detail</code>
+</div>
+
+<h3>请求参数</h3>
+
+<table>
+    <tr><th>字段</th><th>类型</th><th>必填</th><th>说明</th></tr>
+    <tr><td><code>threadId</code></td><td>String</td><td>是</td><td>第一步返回的 threadId</td></tr>
+    <tr><td><code>userId</code></td><td>String</td><td>否</td><td>用户 ID，不传则返回全部消息</td></tr>
+</table>
+
+<h3>请求示例</h3>
+
+<pre>POST /agent-flyfish/ai/agui/detail
+Content-Type: application/json
+
+{
+  <span class="string">"threadId"</span>: <span class="string">"schedule-20260603-001"</span>
+}</pre>
+
+<h3>响应示例</h3>
+
+<pre>{
+  <span class="string">"code"</span>: <span class="number">200</span>,
+  <span class="string">"data"</span>: [
+    {
+      <span class="string">"role"</span>: <span class="string">"user"</span>,
+      <span class="string">"content"</span>: <span class="string">"帮我分析一下最近的工作安排"</span>
+    },
+    {
+      <span class="string">"role"</span>: <span class="string">"assistant"</span>,
+      <span class="string">"content"</span>: <span class="string">"好的，以下是为您生成的分析报告...&lt;!DOCTYPE html&gt;..."</span>
+    }
+  ]
+}</pre>
+
+<!-- ==================== 4. 代码示例 ==================== -->
+<h2 id="code-examples">4. 代码示例</h2>
+
+<h3>Shell (curl)</h3>
+<pre><span class="comment"># 第一步：发起调用</span>
+<span class="keyword">THREAD_ID</span>=<span class="string">"schedule-$(date +%Y%m%d-%H%M%S)"</span>
+<span class="keyword">RUN_ID</span>=<span class="string">"run-$(uuidgen | cut -c1-8)"</span>
+
+<span class="keyword">RESPONSE</span>=$(curl -s -X POST <span class="string">"http://localhost:9966/agent-flyfish/ai/agui/run/session/chat/mainAgent"</span> \
+  -H <span class="string">"Content-Type: application/json"</span> \
+  -d <span class="string">"{
+    \"threadId\": \"$THREAD_ID\",
+    \"runId\": \"$RUN_ID\",
+    \"messages\": [
+      { \"role\": \"user\", \"content\": \"帮我分析一下最近的工作安排\" }
+    ]
+  }"</span>)
+
+<span class="keyword">echo</span> <span class="string">"调用已提交: $RESPONSE"</span>
+
+<span class="comment"># 第二步：等待后查询结果（智能体执行需要时间）</span>
+sleep <span class="number">60</span>
+
+curl -s -X POST <span class="string">"http://localhost:9966/agent-flyfish/ai/agui/detail"</span> \
+  -H <span class="string">"Content-Type: application/json"</span> \
+  -d <span class="string">"{ \"threadId\": \"$THREAD_ID\" }"</span></pre>
+
+<h3>Python</h3>
+<pre><span class="keyword">import</span> requests
+<span class="keyword">import</span> uuid
+<span class="keyword">import</span> time
+<span class="keyword">import</span> json
+
+<span class="keyword">BASE_URL</span> = <span class="string">"http://localhost:9966/agent-flyfish"</span>
+
+<span class="comment"># 第一步：发起调用</span>
+<span class="keyword">thread_id</span> = <span class="string">f"schedule-{uuid.uuid4().hex[:8]}"</span>
+<span class="keyword">run_id</span> = <span class="string">f"run-{uuid.uuid4().hex[:8]}"</span>
+
+<span class="keyword">res</span> = requests.post(
+    <span class="string">f"{BASE_URL}/ai/agui/run/session/chat/mainAgent"</span>,
+    json={
+        <span class="string">"threadId"</span>: thread_id,
+        <span class="string">"runId"</span>: run_id,
+        <span class="string">"messages"</span>: [
+            {<span class="string">"role"</span>: <span class="string">"user"</span>, <span class="string">"content"</span>: <span class="string">"帮我分析一下最近的工作安排"</span>}
+        ]
+    }
+)
+<span class="keyword">print</span>(<span class="string">f"调用已提交, threadId={res.json()['data']}"</span>)
+
+<span class="comment"># 第二步：轮询查询结果</span>
+<span class="keyword">max_retries</span> = <span class="number">30</span>
+<span class="keyword">for</span> i <span class="keyword">in</span> range(max_retries):
+    time.sleep(<span class="number">10</span>)  <span class="comment"># 每10秒查一次</span>
+
+    <span class="keyword">res</span> = requests.post(
+        <span class="string">f"{BASE_URL}/ai/agui/detail"</span>,
+        json={<span class="string">"threadId"</span>: thread_id}
+    )
+    <span class="keyword">messages</span> = res.json()[<span class="string">"data"</span>]
+
+    <span class="comment"># 找到最后一条 assistant 消息</span>
+    <span class="keyword">assistant_msgs</span> = [m <span class="keyword">for</span> m <span class="keyword">in</span> messages <span class="keyword">if</span> m[<span class="string">"role"</span>] == <span class="string">"assistant"</span>]
+    <span class="keyword">if</span> assistant_msgs:
+        <span class="keyword">last_reply</span> = assistant_msgs[-<span class="number">1</span>][<span class="string">"content"</span>]
+        <span class="keyword">print</span>(<span class="string">f"智能体回复: {last_reply[:200]}..."</span>)
+        <span class="keyword">break</span>
+
+    <span class="keyword">print</span>(<span class="string">f"等待中... ({i+1}/{max_retries})"</span>)</pre>
+
+<h3>Java (Spring RestTemplate)</h3>
+<pre><span class="keyword">import</span> org.springframework.web.client.RestTemplate;
+<span class="keyword">import</span> org.springframework.http.*;
+<span class="keyword">import</span> java.util.*;
+
+<span class="keyword">public class</span> <span class="type">MainAgentCaller</span> {
+
+    <span class="keyword">private static final</span> <span class="type">String</span> <span class="keyword">BASE_URL</span> = <span class="string">"http://localhost:9966/agent-flyfish"</span>;
+    <span class="keyword">private final</span> <span class="type">RestTemplate</span> restTemplate = <span class="keyword">new</span> RestTemplate();
+
+    <span class="comment">/**
+     * 调用主智能体，轮询等待结果返回。
+     */</span>
+    <span class="keyword">public</span> <span class="type">String</span> <span class="method">callMainAgent</span>(<span class="type">String</span> userInput) <span class="keyword">throws</span> InterruptedException {
+        <span class="type">String</span> threadId = UUID.randomUUID().toString();
+        <span class="type">String</span> runId = UUID.randomUUID().toString();
+
+        <span class="comment">// 第一步：发起异步调用</span>
+        <span class="type">Map</span>&lt;<span class="type">String</span>, <span class="type">Object</span>&gt; request = <span class="keyword">new</span> HashMap&lt;&gt;();
+        request.put(<span class="string">"threadId"</span>, threadId);
+        request.put(<span class="string">"runId"</span>, runId);
+        request.put(<span class="string">"messages"</span>, List.of(
+            Map.of(<span class="string">"role"</span>, <span class="string">"user"</span>, <span class="string">"content"</span>, userInput)
+        ));
+
+        <span class="type">HttpHeaders</span> headers = <span class="keyword">new</span> HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        restTemplate.postForEntity(
+            BASE_URL + <span class="string">"/ai/agui/run/session/chat/mainAgent"</span>,
+            <span class="keyword">new</span> HttpEntity&lt;&gt;(request, headers),
+            <span class="type">Map</span>.<span class="keyword">class</span>
+        );
+        System.out.println(<span class="string">"调用已提交, threadId="</span> + threadId);
+
+        <span class="comment">// 第二步：轮询查询结果</span>
+        <span class="keyword">int</span> maxRetries = <span class="number">30</span>;
+        <span class="keyword">for</span> (<span class="keyword">int</span> i = <span class="number">0</span>; i &lt; maxRetries; i++) {
+            Thread.sleep(<span class="number">10_000</span>);  <span class="comment">// 每10秒轮询一次</span>
+
+            <span class="type">Map</span>&lt;<span class="type">String</span>, <span class="type">String</span>&gt; detailReq = Map.of(<span class="string">"threadId"</span>, threadId);
+            <span class="type">Map</span>&lt;<span class="type">String</span>, <span class="type">Object</span>&gt; detailRes = restTemplate.postForObject(
+                BASE_URL + <span class="string">"/ai/agui/detail"</span>,
+                <span class="keyword">new</span> HttpEntity&lt;&gt;(detailReq, headers),
+                <span class="type">Map</span>.<span class="keyword">class</span>
+            );
+
+            <span class="type">List</span>&lt;<span class="type">Map</span>&lt;<span class="type">String</span>, <span class="type">Object</span>&gt;&gt; messages =
+                (<span class="type">List</span>) detailRes.get(<span class="string">"data"</span>);
+
+            <span class="comment">// 查找最后一条 assistant 消息</span>
+            <span class="keyword">for</span> (<span class="keyword">int</span> j = messages.size() - <span class="number">1</span>; j &gt;= <span class="number">0</span>; j--) {
+                <span class="keyword">if</span> (<span class="string">"assistant"</span>.equals(messages.get(j).get(<span class="string">"role"</span>))) {
+                    <span class="keyword">return</span> (<span class="type">String</span>) messages.get(j).get(<span class="string">"content"</span>);
+                }
+            }
+            System.out.println(<span class="string">"等待中... ("</span> + (i + <span class="number">1</span>) + <span class="string">"/"</span> + maxRetries + <span class="string">")"</span>);
+        }
+        <span class="keyword">throw new</span> RuntimeException(<span class="string">"超时未收到回复"</span>);
+    }
+}</pre>
+
+<h3>Go</h3>
+<pre><span class="keyword">package</span> main
+
+<span class="keyword">import</span> (
+    <span class="string">"bytes"</span>
+    <span class="string">"encoding/json"</span>
+    <span class="string">"fmt"</span>
+    <span class="string">"io"</span>
+    <span class="string">"net/http"</span>
+    <span class="string">"time"</span>
+)
+
+<span class="keyword">const</span> baseURL = <span class="string">"http://localhost:9966/agent-flyfish"</span>
+
+<span class="keyword">type</span> Message <span class="keyword">struct</span> {
+    Role    <span class="type">string</span> <span class="string">`json:"role"`</span>
+    Content <span class="type">string</span> <span class="string">`json:"content"`</span>
+}
+
+<span class="keyword">type</span> ChatRequest <span class="keyword">struct</span> {
+    ThreadID <span class="type">string</span>    <span class="string">`json:"threadId"`</span>
+    RunID    <span class="type">string</span>    <span class="string">`json:"runId"`</span>
+    Messages []Message <span class="string">`json:"messages"`</span>
+}
+
+<span class="keyword">type</span> DetailRequest <span class="keyword">struct</span> {
+    ThreadID <span class="type">string</span> <span class="string">`json:"threadId"`</span>
+}
+
+<span class="keyword">type</span> Result <span class="keyword">struct</span> {
+    Code    <span class="type">int</span>         <span class="string">`json:"code"`</span>
+    Data    <span class="keyword">interface</span>{} <span class="string">`json:"data"`</span>
+    Message <span class="type">string</span>      <span class="string">`json:"message"`</span>
+}
+
+<span class="keyword">func</span> <span class="method">callMainAgent</span>(userInput <span class="type">string</span>) (<span class="type">string</span>, <span class="type">error</span>) {
+    threadID := <span class="string">"schedule-"</span> + generateID()
+
+    <span class="comment">// 第一步：发起调用</span>
+    chatReq := ChatRequest{
+        ThreadID: threadID,
+        RunID:    <span class="string">"run-"</span> + generateID(),
+        Messages: []Message{{Role: <span class="string">"user"</span>, Content: userInput}},
+    }
+    body, _ := json.Marshal(chatReq)
+    http.Post(baseURL+<span class="string">"/ai/agui/run/session/chat/mainAgent"</span>,
+        <span class="string">"application/json"</span>, bytes.NewReader(body))
+    fmt.Printf(<span class="string">"调用已提交, threadId=%s\n"</span>, threadID)
+
+    <span class="comment">// 第二步：轮询查询结果</span>
+    detailReq := DetailRequest{ThreadID: threadID}
+    detailBody, _ := json.Marshal(detailReq)
+
+    <span class="keyword">for</span> i := <span class="number">0</span>; i &lt; <span class="number">30</span>; i++ {
+        time.Sleep(<span class="number">10</span> * time.Second)
+
+        resp, err := http.Post(baseURL+<span class="string">"/ai/agui/detail"</span>,
+            <span class="string">"application/json"</span>, bytes.NewReader(detailBody))
+        <span class="keyword">if</span> err != <span class="keyword">nil</span> {
+            <span class="keyword">continue</span>
+        }
+        <span class="keyword">var</span> result Result
+        respBody, _ := io.ReadAll(resp.Body)
+        resp.Body.Close()
+        json.Unmarshal(respBody, &amp;result)
+
+        messages, _ := result.Data.([]<span class="keyword">interface</span>{})
+        <span class="keyword">for</span> j := len(messages) - <span class="number">1</span>; j &gt;= <span class="number">0</span>; j-- {
+            msg := messages[j].(<span class="keyword">map</span>[<span class="type">string</span>]<span class="keyword">interface</span>{})
+            <span class="keyword">if</span> msg[<span class="string">"role"</span>] == <span class="string">"assistant"</span> {
+                <span class="keyword">return</span> msg[<span class="string">"content"</span>].(<span class="type">string</span>), <span class="keyword">nil</span>
+            }
+        }
+        fmt.Printf(<span class="string">"等待中... (%d/30)\n"</span>, i+<span class="number">1</span>)
+    }
+    <span class="keyword">return</span> <span class="string">""</span>, fmt.Errorf(<span class="string">"超时未收到回复"</span>)
+}</pre>
+
+<!-- ==================== 5. 流程图 ==================== -->
+<h2 id="summary">5. 调用流程</h2>
+
+<div class="step">
+    <span class="step-num">1</span>
+    <div>
+        <strong>POST 发起调用</strong><br>
+        <code>/ai/agui/run/session/chat/mainAgent</code> 传入 threadId + 消息，立即返回 threadId
+    </div>
+</div>
+
+<div class="step">
+    <span class="step-num">2</span>
+    <div>
+        <strong>智能体后台异步执行</strong><br>
+        主智能体分析意图、调用子智能体、生成报告，结果写入 MySQL
+    </div>
+</div>
+
+<div class="step">
+    <span class="step-num">3</span>
+    <div>
+        <strong>POST 轮询查询结果</strong><br>
+        <code>/ai/agui/detail</code> 根据 threadId 查询消息列表，取最后一条 <code>role=assistant</code> 的消息
+    </div>
+</div>
+
+<div class="note">
+    <strong>提示：</strong>
+    智能体执行通常需要 30 秒到几分钟（取决于任务复杂度），建议轮询间隔设为 10 秒，最多等待 5 分钟。
+</div>
+
+</div>
+</body>
+</html>

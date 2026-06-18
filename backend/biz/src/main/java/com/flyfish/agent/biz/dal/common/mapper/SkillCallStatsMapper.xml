@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.flyfish.agent.biz.dal.common.mapper.SkillCallStatsMapper">
+
+    <!-- 技能调用统计基础结果映射 -->
+    <resultMap id="BaseResultMap" type="com.flyfish.agent.biz.dal.common.model.po.SkillCallStatsPO">
+        <result property="pkId" column="pk_id"/>
+        <result property="skillId" column="skill_id"/>
+        <result property="agentName" column="agent_name"/>
+        <result property="totalCalls" column="total_calls"/>
+        <result property="successCalls" column="success_calls"/>
+        <result property="lastCalledAt" column="last_called_at"/>
+        <result property="gmtCreated" column="gmt_created"/>
+        <result property="gmtModified" column="gmt_modified"/>
+    </resultMap>
+
+    <!-- 批量新增或更新技能调用统计 -->
+    <insert id="batchUpsert">
+        INSERT INTO skill_call_stats (skill_id, agent_name, total_calls, success_calls, last_called_at)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.skillId}, #{item.agentName}, #{item.totalCalls}, #{item.successCalls}, #{item.lastCalledAt})
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+            total_calls = total_calls + VALUES(total_calls),
+            success_calls = success_calls + VALUES(success_calls),
+            last_called_at = VALUES(last_called_at)
+    </insert>
+
+</mapper>

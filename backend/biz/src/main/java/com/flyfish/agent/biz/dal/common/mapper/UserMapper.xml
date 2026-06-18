@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.flyfish.agent.biz.dal.common.mapper.UserMapper">
+
+    <resultMap id="BaseResultMap" type="com.flyfish.agent.biz.dal.common.model.po.UserPO">
+        <result property="pkId" column="pk_id"/>
+        <result property="id" column="id"/>
+        <result property="userId" column="user_id"/>
+        <result property="userName" column="user_name"/>
+        <result property="password" column="password"/>
+        <result property="loginId" column="login_id"/>
+        <result property="roleCode" column="role_code"/>
+        <result property="orgId" column="org_id"/>
+        <result property="orgName" column="org_name"/>
+        <result property="status" column="status"/>
+        <result property="lastLoginAt" column="last_login_at"/>
+        <result property="gmtCreated" column="gmt_created"/>
+        <result property="gmtModified" column="gmt_modified"/>
+        <result property="gmtDeleted" column="gmt_deleted"/>
+        <result property="isDeleted" column="is_deleted"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="pkId" keyColumn="pk_id">
+        INSERT INTO platform_user (id, user_id, user_name, password, login_id, role_code,
+                                   org_id, org_name, status, gmt_created, gmt_modified,
+                                   gmt_deleted, is_deleted)
+        VALUES (#{id}, #{userId}, #{userName}, #{password}, #{loginId}, #{roleCode},
+                #{orgId}, #{orgName}, #{status}, #{gmtCreated}, #{gmtModified},
+                #{gmtDeleted}, #{isDeleted})
+    </insert>
+
+    <select id="selectByUserId" resultMap="BaseResultMap">
+        SELECT pk_id, id, user_id, user_name, password, login_id, role_code,
+               org_id, org_name, status, last_login_at, gmt_created, gmt_modified, gmt_deleted, is_deleted
+        FROM platform_user
+        WHERE user_id = #{userId} AND is_deleted = 0
+        LIMIT 1
+    </select>
+
+    <update id="updateLastLoginAt">
+        UPDATE platform_user
+        SET last_login_at = #{lastLoginAt},
+            gmt_modified  = #{lastLoginAt}
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+</mapper>

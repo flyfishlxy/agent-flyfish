@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.flyfish.agent.biz.dal.common.mapper.MessageMapper">
+
+    <resultMap id="BaseResultMap" type="com.flyfish.agent.biz.dal.common.model.po.MessagePO">
+        <result property="pkId" column="pk_id"/>
+        <result property="id" column="id"/>
+        <result property="conversationId" column="conversation_id"/>
+        <result property="role" column="role"/>
+        <result property="content" column="content"/>
+        <result property="messageType" column="message_type"/>
+        <result property="tokenUsage" column="token_usage"/>
+        <result property="fileIds" column="file_ids"/>
+        <result property="modelName" column="model_name"/>
+        <result property="metadataJson" column="metadata_json"/>
+        <result property="sortOrder" column="sort_order"/>
+        <result property="gmtCreated" column="gmt_created"/>
+        <result property="gmtModified" column="gmt_modified"/>
+        <result property="gmtDeleted" column="gmt_deleted"/>
+        <result property="isDeleted" column="is_deleted"/>
+    </resultMap>
+
+    <insert id="batchInsert" useGeneratedKeys="true" keyProperty="pkId" keyColumn="pk_id">
+        INSERT INTO platform_message (id, conversation_id, role, content, message_type,
+                                      token_usage, file_ids, model_name, metadata_json,
+                                      sort_order, gmt_created, gmt_modified, gmt_deleted, is_deleted)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.id}, #{item.conversationId}, #{item.role}, #{item.content}, #{item.messageType},
+             #{item.tokenUsage}, #{item.fileIds}, #{item.modelName}, #{item.metadataJson},
+             #{item.sortOrder}, #{item.gmtCreated}, #{item.gmtModified}, #{item.gmtDeleted}, #{item.isDeleted})
+        </foreach>
+    </insert>
+
+    <select id="selectByConversationId" resultMap="BaseResultMap">
+        SELECT pk_id, id, conversation_id, role, content, message_type,
+               token_usage, file_ids, model_name, metadata_json, sort_order,
+               gmt_created, gmt_modified, gmt_deleted, is_deleted
+        FROM platform_message
+        WHERE conversation_id = #{conversationId} AND is_deleted = 0
+        ORDER BY sort_order ASC
+    </select>
+
+    <update id="deleteByConversationId">
+        UPDATE platform_message
+        SET is_deleted = 1,
+            gmt_deleted = NOW(),
+            gmt_modified = NOW()
+        WHERE conversation_id = #{conversationId} AND is_deleted = 0
+    </update>
+
+    <update id="deleteByWorkspaceId">
+        UPDATE platform_message
+        SET is_deleted = 1,
+            gmt_deleted = NOW(),
+            gmt_modified = NOW()
+        WHERE is_deleted = 0
+          AND conversation_id IN (
+            SELECT id FROM platform_conversation
+            WHERE workspace_id = #{workspaceId} AND is_deleted = 0
+          )
+    </update>
+
+</mapper>

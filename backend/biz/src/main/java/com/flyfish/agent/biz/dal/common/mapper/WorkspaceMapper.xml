@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.flyfish.agent.biz.dal.common.mapper.WorkspaceMapper">
+
+    <resultMap id="BaseResultMap" type="com.flyfish.agent.biz.dal.common.model.po.WorkspacePO">
+        <result property="pkId" column="pk_id"/>
+        <result property="id" column="id"/>
+        <result property="userId" column="user_id"/>
+        <result property="name" column="name"/>
+        <result property="path" column="path"/>
+        <result property="icon" column="icon"/>
+        <result property="color" column="color"/>
+        <result property="description" column="description"/>
+        <result property="sortOrder" column="sort_order"/>
+        <result property="gmtCreated" column="gmt_created"/>
+        <result property="gmtModified" column="gmt_modified"/>
+        <result property="gmtDeleted" column="gmt_deleted"/>
+        <result property="isDeleted" column="is_deleted"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="pkId" keyColumn="pk_id">
+        INSERT INTO platform_workspace (id, user_id, name, path, icon, color, description,
+                                        sort_order, gmt_created, gmt_modified, gmt_deleted, is_deleted)
+        VALUES (#{id}, #{userId}, #{name}, #{path}, #{icon}, #{color}, #{description},
+                #{sortOrder}, #{gmtCreated}, #{gmtModified}, #{gmtDeleted}, #{isDeleted})
+    </insert>
+
+    <select id="selectById" resultMap="BaseResultMap">
+        SELECT pk_id, id, user_id, name, path, icon, color, description,
+               sort_order, gmt_created, gmt_modified, gmt_deleted, is_deleted
+        FROM platform_workspace
+        WHERE id = #{id} AND is_deleted = 0
+    </select>
+
+    <select id="selectByUserId" resultMap="BaseResultMap">
+        SELECT pk_id, id, user_id, name, path, icon, color, description,
+               sort_order, gmt_created, gmt_modified, gmt_deleted, is_deleted
+        FROM platform_workspace
+        WHERE user_id = #{userId} AND is_deleted = 0
+        ORDER BY sort_order DESC, gmt_created DESC
+    </select>
+
+    <update id="updateById">
+        UPDATE platform_workspace
+        SET name        = #{name},
+            path        = #{path},
+            icon        = #{icon},
+            color       = #{color},
+            description = #{description},
+            sort_order  = #{sortOrder},
+            gmt_modified = #{gmtModified}
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <delete id="deleteById">
+        UPDATE platform_workspace
+        SET is_deleted = 1, gmt_deleted = NOW(), gmt_modified = NOW()
+        WHERE id = #{id} AND is_deleted = 0
+    </delete>
+
+</mapper>

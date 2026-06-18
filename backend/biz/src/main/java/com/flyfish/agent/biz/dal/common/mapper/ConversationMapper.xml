@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.flyfish.agent.biz.dal.common.mapper.ConversationMapper">
+
+    <resultMap id="BaseResultMap" type="com.flyfish.agent.biz.dal.common.model.po.ConversationPO">
+        <result property="pkId" column="pk_id"/>
+        <result property="id" column="id"/>
+        <result property="userId" column="user_id"/>
+        <result property="agentCode" column="agent_code"/>
+        <result property="title" column="title"/>
+        <result property="threadId" column="thread_id"/>
+        <result property="status" column="status"/>
+        <result property="lastMessageAt" column="last_message_at"/>
+        <result property="messageCount" column="message_count"/>
+        <result property="workspaceId" column="workspace_id"/>
+        <result property="gmtCreated" column="gmt_created"/>
+        <result property="gmtModified" column="gmt_modified"/>
+        <result property="gmtDeleted" column="gmt_deleted"/>
+        <result property="isDeleted" column="is_deleted"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="pkId" keyColumn="pk_id">
+        INSERT INTO platform_conversation (id, user_id, agent_code, title, thread_id, status,
+                                           last_message_at, message_count, workspace_id,
+                                           gmt_created, gmt_modified, gmt_deleted, is_deleted)
+        VALUES (#{id}, #{userId}, #{agentCode}, #{title}, #{threadId}, #{status},
+                #{lastMessageAt}, #{messageCount}, #{workspaceId},
+                #{gmtCreated}, #{gmtModified}, #{gmtDeleted}, #{isDeleted})
+    </insert>
+
+    <select id="selectByThreadId" resultMap="BaseResultMap">
+        SELECT pk_id, id, user_id, agent_code, title, thread_id, status,
+               last_message_at, message_count, workspace_id,
+               gmt_created, gmt_modified, gmt_deleted, is_deleted
+        FROM platform_conversation
+        WHERE thread_id = #{threadId} AND is_deleted = 0
+        LIMIT 1
+    </select>
+
+    <update id="updateById">
+        UPDATE platform_conversation
+        SET title          = #{title},
+            last_message_at = #{lastMessageAt},
+            message_count  = #{messageCount},
+            workspace_id   = #{workspaceId},
+            gmt_modified   = #{gmtModified}
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <select id="selectByUserId" resultMap="BaseResultMap">
+        SELECT pk_id, id, user_id, agent_code, title, thread_id, status,
+               last_message_at, message_count, workspace_id,
+               gmt_created, gmt_modified, gmt_deleted, is_deleted
+        FROM platform_conversation
+        WHERE user_id = #{userId} AND is_deleted = 0
+        ORDER BY last_message_at DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="selectByUserIdAndWorkspace" resultMap="BaseResultMap">
+        SELECT pk_id, id, user_id, agent_code, title, thread_id, status,
+               last_message_at, message_count, workspace_id,
+               gmt_created, gmt_modified, gmt_deleted, is_deleted
+        FROM platform_conversation
+        WHERE user_id = #{userId} AND is_deleted = 0
+          AND workspace_id = #{workspaceId}
+        ORDER BY last_message_at DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countByUserId" resultType="long">
+        SELECT COUNT(*)
+        FROM platform_conversation
+        WHERE user_id = #{userId} AND is_deleted = 0
+    </select>
+
+    <select id="countByUserIdAndWorkspace" resultType="long">
+        SELECT COUNT(*)
+        FROM platform_conversation
+        WHERE user_id = #{userId} AND is_deleted = 0
+          AND workspace_id = #{workspaceId}
+    </select>
+
+    <select id="searchByKeyword" resultMap="BaseResultMap">
+        SELECT pk_id, id, user_id, agent_code, title, thread_id, status,
+               last_message_at, message_count, workspace_id,
+               gmt_created, gmt_modified, gmt_deleted, is_deleted
+        FROM platform_conversation
+        WHERE user_id = #{userId} AND is_deleted = 0
+          AND title LIKE CONCAT('%', #{keyword}, '%')
+        ORDER BY last_message_at DESC
+        LIMIT 50
+    </select>
+
+    <update id="updateWorkspaceIdByNull">
+        UPDATE platform_conversation
+        SET workspace_id = #{workspaceId},
+            gmt_modified   = NOW()
+        WHERE user_id = #{userId} AND is_deleted = 0 AND workspace_id IS NULL
+    </update>
+
+    <update id="deleteByThreadId">
+        UPDATE platform_conversation
+        SET is_deleted = 1,
+            gmt_deleted = NOW(),
+            gmt_modified = NOW()
+        WHERE thread_id = #{threadId} AND is_deleted = 0
+    </update>
+
+    <update id="deleteByWorkspaceId">
+        UPDATE platform_conversation
+        SET is_deleted = 1,
+            gmt_deleted = NOW(),
+            gmt_modified = NOW()
+        WHERE workspace_id = #{workspaceId} AND is_deleted = 0
+    </update>
+
+</mapper>
