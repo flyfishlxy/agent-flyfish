@@ -106,11 +106,11 @@ application-local.properties
 # WorkBuddy internal
 .workbuddy/
 
-# OpenSpec / specs (internal design docs)
-specs/
+# OpenSpec
+spec-docs/ai-agent-module_v3/
 
-# Skills (internal)
-skills/
+# Skills (tracked in git)
+# skills/ — removed from gitignore, now version controlled
 
 # Build output - frontend static files served by backend
 /backend/web/src/main/resources/static/

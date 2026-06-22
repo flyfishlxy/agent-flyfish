@@ -63,12 +63,14 @@ public class SkillBoxConfig {
     }
 
     /**
-     * SkillBox Bean：先从本地 skills/ 导入到 MySQL，再从 MySQL 加载注册到 SkillBox。
+     * SkillBox Bean：先从本地 skills/ 增量导入到 MySQL，再从 MySQL 加载注册到 SkillBox。
      * 保证导入在加载之前，避免读到空表。
+     * <p>
+     * 增量导入：仅导入 MySQL 中不存在或 skillContent 发生变化的技能，避免每次启动全量重写。
      */
     @Bean
     public SkillBox skillBox(Toolkit sharedToolkit, AgentSkillRepository skillRepository) {
-        // 1. 先将本地 skills/ 目录的 SKILL.md 导入 MySQL（upsert）
+        // 1. 增量导入本地 skills/ 目录（仅写入新增或变更项）
         importLocalSkills(skillRepository, localSkillPath);
 
         // 2. 从 MySQL 仓库加载技能并注册
@@ -86,6 +88,12 @@ public class SkillBoxConfig {
         return skillBox;
     }
 
+    /**
+     * 增量导入本地 skills 到 MySQL 仓库。
+     * <p>
+     * 仅当本地 skill 在 MySQL 中不存在，或 skillContent 与已存版本不一致时才执行 save，
+     * 避免每次启动都全量重写（save 的第二个参数 overwrite=true 会清表重写）。
+     */
     private void importLocalSkills(AgentSkillRepository repo, String skillPath) {
         Path baseDir = Path.of(skillPath);
         if (!baseDir.toFile().isDirectory()) {
@@ -100,9 +108,32 @@ public class SkillBoxConfig {
             return;
         }
 
-        repo.save(localSkills, true);
-        log.info("Imported {} local skills from {} into MySQL repository", localSkills.size(), skillPath);
-        for (AgentSkill skill : localSkills) {
+        List<AgentSkill> toImport = new java.util.ArrayList<>();
+        for (AgentSkill local : localSkills) {
+            String name = local.getName();
+            if (!repo.skillExists(name)) {
+                toImport.add(local);
+                log.info("  - {} : 新增导入", name);
+            } else {
+                AgentSkill existing = repo.getSkill(name);
+                if (existing == null || !java.util.Objects.equals(
+                        existing.getSkillContent(), local.getSkillContent())) {
+                    toImport.add(local);
+                    log.info("  - {} : 内容变更，更新导入", name);
+                }
+            }
+        }
+
+        if (toImport.isEmpty()) {
+            log.info("Local skills already up-to-date, skipped import (total {} in {})",
+                    localSkills.size(), skillPath);
+            return;
+        }
+
+        repo.save(toImport, false);
+        log.info("Imported {} changed skill(s) from {} into MySQL repository (total local: {})",
+                toImport.size(), skillPath, localSkills.size());
+        for (AgentSkill skill : toImport) {
             log.info("  - {} : {}", skill.getName(), skill.getDescription());
         }
     }
