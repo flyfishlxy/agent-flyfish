@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Loader2 } from "lucide-react"
-import logoIcon from "@/assets/icon/logo.svg"
+import logoIcon from "@/assets/icon/logo-flyfish.svg"
 
 interface LoginPageProps {
   onLoginSuccess: (data: LoginResult) => void
@@ -105,7 +105,7 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
         {/* Logo + 标题 */}
         <div className="mb-8 flex flex-col items-center gap-3">
           <img src={logoIcon} alt="Logo" className="size-12" />
-          <h1 className="text-2xl font-semibold text-[#232833]">FlyfishX</h1>
+          <h1 className="text-2xl font-semibold text-[#232833]">Flyfish</h1>
           <p className="text-sm text-[#748094]">AI 驱动的智能体应用平台</p>
         </div>
 

@@ -60,7 +60,7 @@ function AssistantStepView({ step }: AssistantStepProps) {
 
   if (isError) {
     return (
-      <div className="flex items-center gap-2 rounded-2xl rounded-tl-sm bg-destructive/8 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">
+      <div className="flex items-center gap-2 rounded-xl bg-destructive/8 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">
         <AlertCircleIcon className="size-3.5 shrink-0" />
         {step.content || "请求出错，请重试"}
       </div>
@@ -69,7 +69,7 @@ function AssistantStepView({ step }: AssistantStepProps) {
 
   if (!step.content && isStreaming) {
     return (
-      <div className="rounded-2xl rounded-tl-sm bg-muted/60 px-4 py-3 ring-1 ring-border/40">
+      <div className="py-1">
         <span className="inline-block h-3.5 w-0.5 animate-pulse rounded-full bg-foreground/40" />
       </div>
     )
@@ -87,7 +87,7 @@ function AssistantStepView({ step }: AssistantStepProps) {
     return (
       <div className="flex flex-col gap-2">
         {beforeTrimmed && (
-          <div className="rounded-2xl rounded-tl-sm bg-muted/60 px-4 py-3 text-sm leading-relaxed text-foreground ring-1 ring-border/40">
+          <div className="text-sm leading-relaxed text-foreground">
             <MarkdownContent content={beforeTrimmed} />
           </div>
         )}
@@ -102,7 +102,7 @@ function AssistantStepView({ step }: AssistantStepProps) {
 
   if (!hasCodeBlock) {
     return (
-      <div className="rounded-2xl rounded-tl-sm bg-muted/60 px-4 py-3 text-sm leading-relaxed text-foreground ring-1 ring-border/40">
+      <div className="text-sm leading-relaxed text-foreground">
         <MarkdownContent content={step.content} />
         {isStreaming && (
           <span className="ml-0.5 inline-block h-3.5 w-0.5 animate-pulse rounded-full bg-current opacity-70 align-middle" />
@@ -125,10 +125,7 @@ function AssistantStepView({ step }: AssistantStepProps) {
         const trimmed = seg.content.trim()
         if (!trimmed) return null
         return (
-          <div
-            key={i}
-            className="rounded-2xl rounded-tl-sm bg-muted/60 px-4 py-3 text-sm leading-relaxed text-foreground ring-1 ring-border/40"
-          >
+          <div key={i} className="text-sm leading-relaxed text-foreground">
             <MarkdownContent content={trimmed} />
             {isStreaming && i === segments.length - 1 && (
               <span className="ml-0.5 inline-block h-3.5 w-0.5 animate-pulse rounded-full bg-current opacity-70 align-middle" />

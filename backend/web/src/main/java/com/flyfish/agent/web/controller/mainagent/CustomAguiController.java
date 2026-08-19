@@ -1,13 +1,13 @@
 package com.flyfish.agent.web.controller.mainagent;
 
 import com.flyfish.agent.agent.SubAgentRegistry;
-import com.flyfish.agent.agent.common.longterm.core.MemoryRequestContext;
-import com.flyfish.agent.agent.common.longterm.core.MemoryRequestContextHolder;
+import com.flyfish.agent.agent.common.config.SkillRepositoryConfig;
 import com.flyfish.agent.agent.common.service.MessageConversionService;
 import com.flyfish.agent.biz.dal.common.model.dto.PersistMessageRequest;
 import com.flyfish.agent.biz.dal.common.service.ChatPersistenceService;
 import com.flyfish.agent.agent.agui.AgentStreamContent;
 import com.flyfish.agent.agent.agui.MyAguiRequestProcessor;
+import com.flyfish.agent.agent.healthagent.HealthAgentConfig;
 import com.flyfish.agent.agent.mcp.McpToolkitFactory;
 import com.flyfish.agent.infrastructure.domain.Result;
 import com.flyfish.agent.infrastructure.exception.AgentFlyfishExceptionCode;
@@ -18,7 +18,6 @@ import io.agentscope.core.agui.event.AguiEvent;
 import io.agentscope.core.agui.model.RunAgentInput;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.skill.AgentSkill;
-import io.agentscope.core.skill.SkillBox;
 import io.agentscope.spring.boot.agui.common.AguiProperties;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.apache.commons.lang3.StringUtils;
@@ -52,7 +51,7 @@ public class CustomAguiController {
     private final MessageConversionService messageConversionService;
     private final SubAgentRegistry subAgentRegistry;
     private final McpToolkitFactory mcpToolkitFactory;
-    private final SkillBox skillBox;
+    private final SkillRepositoryConfig skillRepositoryConfig;
     private final AguiEventEncoder aguiEventEncoder = new AguiEventEncoder();
     private final ExecutorService executorService = Executors.newCachedThreadPool();
     private final long sseTimeout;
@@ -63,14 +62,14 @@ public class CustomAguiController {
                                 MessageConversionService messageConversionService,
                                 SubAgentRegistry subAgentRegistry,
                                 McpToolkitFactory mcpToolkitFactory,
-                                SkillBox skillBox,
+                                SkillRepositoryConfig skillRepositoryConfig,
                                 AguiProperties aguiProperties) {
         this.aguiRequestProcessor = aguiRequestProcessor;
         this.chatPersistenceService = chatPersistenceService;
         this.messageConversionService = messageConversionService;
         this.subAgentRegistry = subAgentRegistry;
         this.mcpToolkitFactory = mcpToolkitFactory;
-        this.skillBox = skillBox;
+        this.skillRepositoryConfig = skillRepositoryConfig;
         this.sseTimeout = aguiProperties.getSseTimeout();
     }
 
@@ -136,7 +135,7 @@ public class CustomAguiController {
 
         // MCP 工具
         try {
-            for (McpToolkitFactory.McpToolInfo toolInfo : mcpToolkitFactory.listTools("mainAgent")) {
+            for (McpToolkitFactory.McpToolInfo toolInfo : mcpToolkitFactory.listTools(HealthAgentConfig.MCP_AGENT_CODE)) {
                 skills.add(new SkillItem(
                         toolInfo.name(),
                         toolInfo.name(),
@@ -151,27 +150,35 @@ public class CustomAguiController {
             log.warn("Failed to list MCP tools: {}", e.getMessage());
         }
 
-        // 自定义技能（来自 SkillBox / MysqlSkillRepository）
+        // 自定义技能（来自 AgentSkillRepository）
         try {
-            for (String skillId : skillBox.getAllSkillIds()) {
-                AgentSkill skill = skillBox.getSkill(skillId);
-                if (skill != null) {
-                    skills.add(new SkillItem(
-                            skill.getName(),
-                            skill.getName(),
-                            skill.getDescription(),
-                            "skill",
-                            "Sparkles",
-                            List.of(),
-                            ""
-                    ));
-                }
+            for (AgentSkill skill : skillRepositoryConfig.getAllSkills()) {
+                skills.add(new SkillItem(
+                        skill.getName(),
+                        resolveSkillDisplayName(skill),
+                        skill.getDescription(),
+                        "skill",
+                        "Sparkles",
+                        List.of(),
+                        ""
+                ));
             }
         } catch (Exception e) {
             log.warn("Failed to list custom skills: {}", e.getMessage());
         }
 
         return Result.success(skills);
+    }
+
+    /**
+     * 解析技能展示名：优先取 frontmatter 的 display-name（中文名），缺失时回退英文 name。
+     */
+    private static String resolveSkillDisplayName(AgentSkill skill) {
+        Object displayName = skill.getMetadataValue("display-name");
+        if (displayName != null && !displayName.toString().isBlank()) {
+            return displayName.toString().trim();
+        }
+        return skill.getName();
     }
 
     // ─── 技能 VO ─────────────────────────────────────────────────────────
@@ -212,30 +219,20 @@ public class CustomAguiController {
             try {
                 log.info("AGUI SSE run start, agentId={}, threadId={}, runId={}", agentId, threadId, runId);
 
-                MemoryRequestContextHolder.set(MemoryRequestContext.builder()
-                        .agentId(agentId)
-                        .userId(userId)
-                        .sessionId(threadId)
-                        .runId(runId)
-                        .build());
-
                 Agent agent = aguiRequestProcessor.resolveAgent(input, agentId);
-                AgentStreamContent streamContent = new AgentStreamContent(threadId, runId);
+                AgentStreamContent streamContent = new AgentStreamContent(threadId, runId, userId);
                 MyAguiRequestProcessor.ProcessResult result = aguiRequestProcessor.process(input, agentId, null, streamContent);
 
                 emitter.onCompletion(() -> {
                     log.info("AGUI SSE completed, agentId={}, threadId={}, runId={}", agentId, threadId, runId);
-                    MemoryRequestContextHolder.clear();
                 });
                 emitter.onTimeout(() -> {
                     log.info("SSE connection timed out for run {}", runId);
                     result.agent().interrupt();
-                    MemoryRequestContextHolder.clear();
                 });
                 emitter.onError(ex -> {
                     log.info("SSE connection error for run {}: {}", runId, ex.getMessage());
                     result.agent().interrupt();
-                    MemoryRequestContextHolder.clear();
                 });
 
                 Flux<AguiEvent> mainFlux = result.events()
@@ -254,7 +251,6 @@ public class CustomAguiController {
                         log.error("Error during AG-UI run: {}", errMsg);
                         sendErrorAndComplete(emitter, threadId, runId, errMsg, httpResponse);
                     }
-                    MemoryRequestContextHolder.clear();
                 }, () -> {
                     try {
                         emitter.complete();
@@ -263,17 +259,14 @@ public class CustomAguiController {
                     }
                     // 异步持久化消息到数据库
                     persistMessagesAsync(streamContent, threadId, agentId, userId);
-                    MemoryRequestContextHolder.clear();
                 });
 
             } catch (AguiException.AgentNotFoundException e) {
                 log.error("Agent not found: {}", e.getMessage());
                 sendErrorAndComplete(emitter, threadId, runId, e.getMessage(), httpResponse);
-                MemoryRequestContextHolder.clear();
             } catch (Exception e) {
                 log.error("Error processing AG-UI request: {}", e.getMessage());
                 sendErrorAndComplete(emitter, threadId, runId, e.getMessage(), httpResponse);
-                MemoryRequestContextHolder.clear();
             }
         });
 

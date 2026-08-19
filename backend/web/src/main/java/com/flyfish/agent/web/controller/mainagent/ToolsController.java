@@ -1,11 +1,11 @@
 package com.flyfish.agent.web.controller.mainagent;
 
 import com.flyfish.agent.agent.SubAgentRegistry;
+import com.flyfish.agent.agent.common.config.SkillRepositoryConfig;
+import com.flyfish.agent.agent.healthagent.HealthAgentConfig;
 import com.flyfish.agent.agent.mcp.McpToolkitFactory;
 import com.flyfish.agent.infrastructure.domain.Result;
 import io.agentscope.core.skill.AgentSkill;
-import io.agentscope.core.skill.SkillBox;
-import io.agentscope.core.skill.repository.AgentSkillRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -27,17 +27,14 @@ public class ToolsController {
 
     private final SubAgentRegistry subAgentRegistry;
     private final McpToolkitFactory mcpToolkitFactory;
-    private final SkillBox skillBox;
-    private final AgentSkillRepository skillRepository;
+    private final SkillRepositoryConfig skillRepositoryConfig;
 
     public ToolsController(SubAgentRegistry subAgentRegistry,
                            McpToolkitFactory mcpToolkitFactory,
-                           SkillBox skillBox,
-                           AgentSkillRepository skillRepository) {
+                           SkillRepositoryConfig skillRepositoryConfig) {
         this.subAgentRegistry = subAgentRegistry;
         this.mcpToolkitFactory = mcpToolkitFactory;
-        this.skillBox = skillBox;
-        this.skillRepository = skillRepository;
+        this.skillRepositoryConfig = skillRepositoryConfig;
     }
 
     // ─── VO ─────────────────────────────────────────────────────────
@@ -95,7 +92,7 @@ public class ToolsController {
 
         // MCP 工具
         try {
-            for (McpToolkitFactory.McpToolInfo toolInfo : mcpToolkitFactory.listTools("mainAgent")) {
+            for (McpToolkitFactory.McpToolInfo toolInfo : mcpToolkitFactory.listTools(HealthAgentConfig.MCP_AGENT_CODE)) {
                 tools.add(new ToolDetail(
                         toolInfo.name(),
                         toolInfo.name(),
@@ -115,27 +112,24 @@ public class ToolsController {
 
         // 自定义技能
         try {
-            for (String skillId : skillBox.getAllSkillIds()) {
-                AgentSkill skill = skillBox.getSkill(skillId);
-                if (skill != null) {
-                    String desc = skill.getDescription() != null ? skill.getDescription() : "";
-                    // 截断过长的描述
-                    if (desc.length() > 200) {
-                        desc = desc.substring(0, 200) + "…";
-                    }
-                    tools.add(new ToolDetail(
-                            skill.getName(),
-                            skill.getName(),
-                            desc,
-                            "skill",
-                            "Sparkles",
-                            skill.getSource() != null ? skill.getSource() : "MySQL",
-                            List.of(),
-                            true,
-                            skill.getSkillContent() != null ? skill.getSkillContent() : ""
-                    ));
-                    skillCount++;
+            for (AgentSkill skill : skillRepositoryConfig.getAllSkills()) {
+                String desc = skill.getDescription() != null ? skill.getDescription() : "";
+                // 截断过长的描述
+                if (desc.length() > 200) {
+                    desc = desc.substring(0, 200) + "…";
                 }
+                tools.add(new ToolDetail(
+                        skill.getName(),
+                        skill.getName(),
+                        desc,
+                        "skill",
+                        "Sparkles",
+                        skill.getSource() != null ? skill.getSource() : "FileSystem",
+                        List.of(),
+                        true,
+                        skill.getSkillContent() != null ? skill.getSkillContent() : ""
+                ));
+                skillCount++;
             }
         } catch (Exception e) {
             log.warn("Failed to list custom skills: {}", e.getMessage());
@@ -166,7 +160,7 @@ public class ToolsController {
                     .orElse(Result.fail("智能体不存在"));
             case "mcp" -> {
                 try {
-                    yield mcpToolkitFactory.listTools("mainAgent").stream()
+                    yield mcpToolkitFactory.listTools(HealthAgentConfig.MCP_AGENT_CODE).stream()
                             .filter(t -> t.name().equals(id))
                             .findFirst()
                             .map(t -> Result.success(new ToolDetail(
@@ -180,11 +174,11 @@ public class ToolsController {
             }
             case "skill" -> {
                 try {
-                    AgentSkill skill = skillBox.getSkill(id);
+                    AgentSkill skill = skillRepositoryConfig.getSkill(id);
                     if (skill != null) {
                         yield Result.success(new ToolDetail(
                                 skill.getName(), skill.getName(), skill.getDescription(), "skill", "Sparkles",
-                                skill.getSource() != null ? skill.getSource() : "MySQL",
+                                skill.getSource() != null ? skill.getSource() : "FileSystem",
                                 List.of(), true, skill.getSkillContent() != null ? skill.getSkillContent() : ""
                         ));
                     }

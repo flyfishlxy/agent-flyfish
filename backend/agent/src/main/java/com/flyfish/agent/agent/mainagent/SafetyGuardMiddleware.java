@@ -1,38 +1,41 @@
 package com.flyfish.agent.agent.mainagent;
 
-import io.agentscope.core.hook.Hook;
-import io.agentscope.core.hook.HookEvent;
-import io.agentscope.core.hook.PostReasoningEvent;
-import io.agentscope.core.hook.PreReasoningEvent;
+import io.agentscope.core.agent.Agent;
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.event.AgentEvent;
+import io.agentscope.core.event.AgentResultEvent;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.middleware.AgentInput;
+import io.agentscope.core.middleware.MiddlewareBase;
 import io.agentscope.core.model.ChatResponse;
 import io.agentscope.core.model.Model;
 import lombok.extern.slf4j.Slf4j;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
 
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+import java.util.function.Function;
 
 /**
- * 安全护栏 Hook，通过独立 LLM 调用判断内容是否违规，拦截不安全的输入和输出。
+ * 安全护栏中间件，替代已废弃的 {@code SafetyGuardHook}。
  *
  * <ul>
- *   <li><b>输入层</b>（PreReasoningEvent）：检查用户最新消息，命中违规则替换为拒绝指令</li>
- *   <li><b>输出层</b>（PostReasoningEvent）：检查 LLM 输出，命中违规则 stopAgent + 替换回复</li>
+ *   <li><b>输入层</b>（onAgent 进入前）：检查用户最新消息，命中违规则替换为拒绝指令</li>
+ *   <li><b>输出层</b>（onAgent 拦截 {@link AgentResultEvent}）：检查最终回复，命中违规则替换为拒绝回复</li>
  * </ul>
  *
  * <p>分类 LLM 使用独立上下文，不与主推理共享，防止越狱攻击污染判断。
  *
- * 
  * @since 2026-05-20
  */
 @Slf4j
-public class SafetyGuardHook implements Hook {
+public class SafetyGuardMiddleware implements MiddlewareBase {
 
     /** 默认安全分类系统提示词（无业务上下文时使用） */
     private static final String DEFAULT_CLASSIFY_PROMPT = """
@@ -62,18 +65,18 @@ public class SafetyGuardHook implements Hook {
     /**
      * 使用默认安全提示词创建护栏。
      */
-    public SafetyGuardHook(Model safetyModel) {
+    public SafetyGuardMiddleware(Model safetyModel) {
         this(safetyModel, null, null);
     }
 
     /**
      * 使用自定义业务上下文创建护栏。
      *
-     * @param safetyModel       安全分类模型（独立实例）
-     * @param appContext        应用业务上下文描述（如"医疗健康应用"、"金融咨询应用"），为 null 时使用通用提示词
-     * @param refusalText       拒绝回复文案，为 null 时使用默认文案
+     * @param safetyModel 安全分类模型（独立实例）
+     * @param appContext  应用业务上下文描述，为 null 时使用通用提示词
+     * @param refusalText 拒绝回复文案，为 null 时使用默认文案
      */
-    public SafetyGuardHook(Model safetyModel, String appContext, String refusalText) {
+    public SafetyGuardMiddleware(Model safetyModel, String appContext, String refusalText) {
         this.safetyModel = safetyModel;
         this.refusalText = refusalText != null ? refusalText : DEFAULT_REFUSAL_TEXT;
         if (appContext != null && !appContext.isBlank()) {
@@ -86,76 +89,69 @@ public class SafetyGuardHook implements Hook {
     }
 
     @Override
-    public int priority() {
-        return 10;
+    public Flux<AgentEvent> onAgent(Agent agent, RuntimeContext ctx, AgentInput input,
+                                    Function<AgentInput, Flux<AgentEvent>> next) {
+        // 非首轮迭代（Agent 内部 tool calling → reasoning 循环）跳过，避免重复检查
+        boolean needCheck = !isSubsequentIteration(agent);
+
+        // -- 输入安全检查 --
+        if (needCheck) {
+            String userInput = extractLatestUserInput(input.msgs());
+            if (userInput != null) {
+                log.info("安全护栏-输入层: 开始检查, userInput={}", truncate(userInput));
+                return classifySafety("用户消息", userInput)
+                        .flatMapMany(safe -> {
+                            if (!safe) {
+                                log.warn("安全护栏-输入拦截: {}", truncate(userInput));
+                                return next.apply(new AgentInput(buildRefusalMessages()));
+                            }
+                            log.info("安全护栏-输入层: 内容安全, 放行");
+                            return runWithOutputCheck(agent, needCheck, input, next);
+                        })
+                        .onErrorResume(err -> {
+                            log.error("安全分类调用失败(输入层), 放行: {}", err.getMessage(), err);
+                            return runWithOutputCheck(agent, needCheck, input, next);
+                        });
+            }
+        }
+
+        return runWithOutputCheck(agent, needCheck, input, next);
     }
 
-    @Override
-    public <T extends HookEvent> Mono<T> onEvent(T event) {
-        if (event instanceof PreReasoningEvent e) {
-            return checkInputSafety(e).thenReturn(event);
-        }
-        if (event instanceof PostReasoningEvent e) {
-            return checkOutputSafety(e).thenReturn(event);
-        }
-        return Mono.just(event);
-    }
+    // ==================== 输出安全检查 ====================
 
-    private Mono<Void> checkInputSafety(PreReasoningEvent e) {
-        List<Msg> inputMessages = e.getInputMessages();
-        String userInput = extractLatestUserInput(inputMessages);
-        if (userInput == null) {
-            log.debug("安全护栏-输入层: 未找到用户消息, 跳过");
-            return Mono.empty();
+    private Flux<AgentEvent> runWithOutputCheck(Agent agent, boolean needCheck, AgentInput input,
+                                                Function<AgentInput, Flux<AgentEvent>> next) {
+        if (!needCheck) {
+            return next.apply(input);
         }
 
-        // 后续迭代（用户消息之后已有 assistant/tool 消息）跳过，避免重复检查
-        if (isSubsequentIteration(inputMessages)) {
-            log.debug("安全护栏-输入层: 非首轮迭代, 已检查过, 跳过");
-            return Mono.empty();
-        }
-
-        log.info("安全护栏-输入层: 开始检查, userInput={}", truncate(userInput));
-        return classifySafety("用户消息", userInput)
-                .flatMap(safe -> {
-                    if (!safe) {
-                        log.warn("安全护栏-输入拦截: {}", truncate(userInput));
-                        e.setInputMessages(buildRefusalMessages());
-                    } else {
-                        log.info("安全护栏-输入层: 内容安全, 放行");
+        return next.apply(input)
+                .flatMap(event -> {
+                    if (event instanceof AgentResultEvent e) {
+                        Msg result = e.getResult();
+                        String output = extractTextContent(result);
+                        if (output != null && !output.isBlank()) {
+                            return classifySafety("AI回复", output)
+                                    .map(safe -> {
+                                        if (!safe) {
+                                            log.warn("安全护栏-输出拦截: {}", truncate(output));
+                                            return new AgentResultEvent(buildRefusalMessage());
+                                        }
+                                        return event;
+                                    })
+                                    .onErrorResume(err -> {
+                                        log.warn("安全分类调用失败(输出层), 放行: {}", err.getMessage());
+                                        return Mono.just(event);
+                                    });
+                        }
                     }
-                    return Mono.<Void>empty();
-                })
-                .onErrorResume(err -> {
-                    log.error("安全分类调用失败(输入层), 放行: {}", err.getMessage(), err);
-                    return Mono.<Void>empty();
+                    return Mono.just(event);
                 });
     }
 
-    private Mono<Void> checkOutputSafety(PostReasoningEvent e) {
-        String output = extractTextContent(e.getReasoningMessage());
-        if (output == null) {
-            return Mono.empty();
-        }
+    // ==================== classifySafety ====================
 
-        return classifySafety("AI回复", output)
-                .flatMap(safe -> {
-                    if (!safe) {
-                        log.warn("安全护栏-输出拦截: {}", truncate(output));
-                        e.stopAgent();
-                        e.setReasoningMessage(buildRefusalMessage());
-                    }
-                    return Mono.<Void>empty();
-                })
-                .onErrorResume(err -> {
-                    log.warn("安全分类调用失败(输出层), 放行: {}", err.getMessage());
-                    return Mono.<Void>empty();
-                });
-    }
-
-    /**
-     * 调用独立 LLM 分类 content 是否安全。
-     */
     private Mono<Boolean> classifySafety(String contentType, String content) {
         Msg msg = Msg.builder()
                 .role(MsgRole.USER)
@@ -173,14 +169,13 @@ public class SafetyGuardHook implements Hook {
                     return safe;
                 })
                 .retryWhen(Retry.backoff(2, Duration.ofSeconds(1))
-                        .filter(SafetyGuardHook::isRetryableError)
+                        .filter(SafetyGuardMiddleware::isRetryableError)
                         .doBeforeRetry(signal -> log.warn("安全分类重试({}/{}): {}",
                                 signal.totalRetries() + 1, 2, signal.failure().getMessage())));
     }
 
-    /**
-     * 解析分类结果 JSON。
-     */
+    // ==================== 文本解析 ====================
+
     private boolean parseSafe(String json) {
         if (json == null) {
             return true;
@@ -251,6 +246,8 @@ public class SafetyGuardHook implements Hook {
         return sb.toString();
     }
 
+    // ==================== 消息构造 ====================
+
     private List<Msg> buildRefusalMessages() {
         return List.of(
                 Msg.builder()
@@ -274,12 +271,18 @@ public class SafetyGuardHook implements Hook {
                 .build();
     }
 
+    // ==================== 迭代检测 ====================
+
     /**
-     * 判断当前事件是否来自后续迭代（非首轮）。
-     * 如果最新一条用户消息之后已存在 assistant 或 tool 消息，
-     * 说明安全护栏已在首轮检查过，无需重复检查。
+     * 判断 Agent 状态中是否已有对最新用户消息的回复。
+     * 返回 true 表示已回复过（后续迭代），无需重复检查安全。
      */
-    private boolean isSubsequentIteration(List<Msg> messages) {
+    private boolean isSubsequentIteration(Agent agent) {
+        var state = agent.getAgentState();
+        if (state == null || state.getContext() == null) {
+            return false;
+        }
+        List<Msg> messages = state.getContext();
         for (int i = messages.size() - 1; i >= 0; i--) {
             MsgRole role = messages.get(i).getRole();
             if (role == MsgRole.USER) {
@@ -292,13 +295,12 @@ public class SafetyGuardHook implements Hook {
         return false;
     }
 
+    // ==================== 工具 ====================
+
     private String truncate(String s) {
         return s != null && s.length() > 100 ? s.substring(0, 100) + "..." : s;
     }
 
-    /**
-     * 判断异常是否可重试（网络瞬断、EOF、chunked 编码错误等）。
-     */
     private static boolean isRetryableError(Throwable error) {
         if (error == null) return false;
         if (error instanceof IOException) return true;

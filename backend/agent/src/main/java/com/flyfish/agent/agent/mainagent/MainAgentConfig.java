@@ -1,37 +1,35 @@
 package com.flyfish.agent.agent.mainagent;
 
-import com.flyfish.agent.agent.common.longterm.core.MemoryRequestContext;
-import com.flyfish.agent.agent.common.longterm.core.MemoryRequestContextHolder;
-import com.flyfish.agent.agent.common.longterm.core.MemorySwitchService;
-import com.flyfish.agent.agent.common.longterm.core.PersistentLongTermMemory;
-import com.flyfish.agent.agent.common.longterm.model.MemoryRecordContext;
-import com.flyfish.agent.agent.common.longterm.spi.DailyMemoryStore;
-import com.flyfish.agent.agent.common.longterm.spi.LongTermMemoryStore;
-import com.flyfish.agent.agent.common.stats.SkillStatisticsHook;
+import com.flyfish.agent.agent.common.config.SkillRepositoryConfig;
+import com.flyfish.agent.agent.common.stats.SkillStatisticsMiddleware;
+import com.flyfish.agent.agent.healthagent.HealthAgentConfig;
 import com.flyfish.agent.biz.dal.common.mapper.SkillCallStatsMapper;
 import com.flyfish.agent.infrastructure.util.PromptReader;
-import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.Agent;
-import io.agentscope.core.formatter.dashscope.DashScopeChatFormatter;
-import io.agentscope.core.memory.LongTermMemoryMode;
-import io.agentscope.core.memory.autocontext.AutoContextConfig;
-import io.agentscope.core.memory.autocontext.AutoContextHook;
-import io.agentscope.core.memory.autocontext.AutoContextMemory;
-import io.agentscope.core.model.DashScopeChatModel;
-import io.agentscope.core.model.EndpointType;
+import io.agentscope.core.model.ExecutionConfig;
 import io.agentscope.core.model.Model;
-import io.agentscope.core.skill.SkillBox;
+import io.agentscope.core.permission.PermissionContextState;
+import io.agentscope.core.permission.PermissionMode;
 import io.agentscope.core.tool.Toolkit;
+import io.agentscope.extensions.model.dashscope.DashScopeChatModel;
+import io.agentscope.extensions.model.dashscope.EndpointType;
+import io.agentscope.extensions.model.dashscope.formatter.DashScopeChatFormatter;
+import io.agentscope.harness.agent.HarnessAgent;
+import io.agentscope.harness.agent.memory.compaction.CompactionConfig;
 import io.agentscope.spring.boot.agui.common.AguiAgentRegistryCustomizer;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.time.Duration;
+
 /**
- * 主智能体配置，注册 mainAgent 工厂
+ * 主智能体配置，注册 mainAgent 工厂。
  *
- * 
+ * <p>v2 迁移：ReActAgent → HarnessAgent；AutoContextMemory → CompactionConfig；
+ * Hook → Middleware；子智能体通过 {@link HarnessAgent.Builder#subagentFactory} 注册。
+ *
  * @since 2026-05-20
  */
 @Slf4j
@@ -53,12 +51,18 @@ public class MainAgentConfig {
     private volatile Model safetyModel;
 
     private final SkillCallStatsMapper skillCallStatsMapper;
-    private final SkillBox skillBox;
+    private final HealthAgentConfig healthAgentConfig;
+    private final SkillRepositoryConfig skillRepositoryConfig;
+    private final Toolkit sharedToolkit;
 
     public MainAgentConfig(SkillCallStatsMapper skillCallStatsMapper,
-                           SkillBox skillBox) {
+                           HealthAgentConfig healthAgentConfig,
+                           SkillRepositoryConfig skillRepositoryConfig,
+                           Toolkit sharedToolkit) {
         this.skillCallStatsMapper = skillCallStatsMapper;
-        this.skillBox = skillBox;
+        this.healthAgentConfig = healthAgentConfig;
+        this.skillRepositoryConfig = skillRepositoryConfig;
+        this.sharedToolkit = sharedToolkit;
     }
 
     @Bean
@@ -73,57 +77,52 @@ public class MainAgentConfig {
     }
 
     @Bean
-    public AguiAgentRegistryCustomizer mainAgentRegistryCustomizer(Model textModel, DailyMemoryStore dailyMemoryStore,
-                                                                   LongTermMemoryStore longTermMemoryStore,
-                                                                   MemorySwitchService memorySwitchService,
-                                                                   Toolkit sharedToolkit) {
-        return registry -> registry.registerFactory("mainAgent",
-                () -> this.createMainAgent(textModel, dailyMemoryStore, longTermMemoryStore, memorySwitchService, sharedToolkit));
-    }
-
-    public Agent createMainAgent(Model textModel, DailyMemoryStore dailyMemoryStore,
-                                  LongTermMemoryStore longTermMemoryStore,
-                                  MemorySwitchService memorySwitchService,
-                                  Toolkit sharedToolkit) {
-        // 系统提示词
+    public Agent mainAgent(Model textModel) {
         String systemPrompt = PromptReader.readPrompt("mainagent/system.md");
 
-        // 智能上下文管理配置
-        AutoContextConfig config = AutoContextConfig.builder()
-                .msgThreshold(60)
-                .lastKeep(40)
-                .tokenRatio(0.65)
+        // HarnessAgent 对话压缩配置（替代 v1 AutoContextMemory）
+        CompactionConfig compactionConfig = CompactionConfig.builder()
+                .triggerMessages(60)
+                .keepMessages(40)
+                .triggerTokens(83000)
+                .flushBeforeCompact(false)
                 .build();
-        // 创建智能上下文管理内存
-        AutoContextMemory memory = new AutoContextMemory(config, textModel);
 
-        PersistentLongTermMemory longTermMemory =
-                PersistentLongTermMemory.builder(dailyMemoryStore, longTermMemoryStore, textModel)
-                        .memoryRecordContext(currentMemoryRecordContext())
-                        .memorySwitchService(memorySwitchService)
-                        .build();
+        // BYPASS 模式放行所有工具调用（项目已有 SafetyGuardMiddleware 安全检查 +
+        // disableFilesystemTools/disableShellTool 危险工具禁用，权限系统冗余）
+        PermissionContextState permCtx = PermissionContextState.builder()
+                .mode(PermissionMode.BYPASS)
+                .build();
 
-        return ReActAgent.builder()
+        HarnessAgent agent = HarnessAgent.builder()
                 .name("mainAgent")
                 .sysPrompt(systemPrompt)
                 .model(textModel)
-                .memory(memory)
                 .toolkit(sharedToolkit.copy())
-                .skillBox(skillBox)
-                .enablePlan()
-                .hook(new SafetyGuardHook(getSafetyModel(), safetyAppContext, safetyRefusalText))
-                .hook(new AutoContextHook())
-                .hook(new SkillStatisticsHook(skillCallStatsMapper, null, "mainAgent", true))
+                .compaction(compactionConfig)
+                .middleware(new SafetyGuardMiddleware(getSafetyModel(), safetyAppContext, safetyRefusalText))
+                .middleware(new SkillStatisticsMiddleware(skillCallStatsMapper, "mainAgent", true))
                 .maxIters(30)
-                .longTermMemory(longTermMemory)
-                .longTermMemoryMode(LongTermMemoryMode.STATIC_CONTROL)
+                .permissionContext(permCtx)
+                .toolExecutionConfig(ExecutionConfig.builder()
+                        .timeout(Duration.ofMinutes(30))
+                        .build())
+                .skillRepository(skillRepositoryConfig.createForAgent("mainagent"))
+                .subagentFactory(HealthAgentConfig.AGENT_CODE, name -> healthAgentConfig.createAgent())
+                .disableFilesystemTools()
+                .disableShellTool()
+                .disableMemoryTools()
+                .disableWorkspaceContext()
                 .build();
+
+        // 强制移除框架自动注册的 wait_async_results 工具，防止模型走异步模式
+        agent.getToolkit().removeTool("wait_async_results");
+        return agent;
     }
 
-    private static MemoryRecordContext currentMemoryRecordContext() {
-        return MemoryRequestContextHolder.get()
-                .map(MemoryRequestContext::toMemoryRecordContext)
-                .orElseThrow(() -> new IllegalStateException("MemoryRecordContext is required when building PersistentLongTermMemory"));
+    @Bean
+    public AguiAgentRegistryCustomizer mainAgentRegistryCustomizer(Agent mainAgent) {
+        return registry -> registry.registerFactory("mainAgent", () -> mainAgent);
     }
 
     /**
@@ -146,5 +145,4 @@ public class MainAgentConfig {
         }
         return safetyModel;
     }
-
 }

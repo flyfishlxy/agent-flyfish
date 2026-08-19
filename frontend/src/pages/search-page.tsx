@@ -33,7 +33,6 @@ function SearchPage() {
         status: "",
         lastMessageAt: s.lastActiveTime,
         messageCount: 0,
-        workspaceId: s.workspaceId,
         gmtCreated: s.gmtCreated,
       }))
       setConversations(items)
@@ -71,12 +70,10 @@ function SearchPage() {
     [handleSearch],
   )
 
-  /** 点击对话 → 导航到聊天页并加载历史（带工作空间） */
-  const handleConversationClick = (threadId: string, workspaceId?: string | null) => {
+  /** 点击对话 → 导航到聊天页并加载历史 */
+  const handleConversationClick = (threadId: string) => {
     setSearchParams({})
-    let url = `${ROUTE_PATHS.newChat}?threadId=${threadId}`
-    if (workspaceId) url += `&workspaceId=${workspaceId}`
-    navigate(url, { replace: true })
+    navigate(`${ROUTE_PATHS.newChat}?threadId=${threadId}`, { replace: true })
   }
 
   return (
@@ -145,7 +142,7 @@ function SearchPage() {
                   <ConversationCard
                     key={conv.id}
                     conversation={conv}
-                    onClick={() => handleConversationClick(conv.threadId, conv.workspaceId)}
+                    onClick={() => handleConversationClick(conv.threadId)}
                   />
                 ))}
               </div>

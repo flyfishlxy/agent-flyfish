@@ -37,6 +37,7 @@ public class AgentStreamContent {
 
     private String threadId;
     private String runId;
+    private String userId;
     /** 按接收顺序存储所有增量消息 */
     private List<Msg> msgList = new ArrayList<>(5000);
     /** messageId -> isLast=true 时的完整消息 */
@@ -52,9 +53,10 @@ public class AgentStreamContent {
 
     private Set<String> subMsgIds = new HashSet<>(1000);
 
-    public AgentStreamContent(String threadId, String runId) {
+    public AgentStreamContent(String threadId, String runId, String userId) {
         this.threadId = threadId;
         this.runId = runId;
+        this.userId = userId;
     }
 
     /**
@@ -130,7 +132,7 @@ public class AgentStreamContent {
             subAgentContents.put(toolResultBlock.getId(), stringAgentStreamContentMap);
         }
         SubEventDetailInfo subEventDetailInfo = stringAgentStreamContentMap.computeIfAbsent(sessionId,
-                k -> new SubEventDetailInfo(toolResultBlock.getId(), toolResultBlock.getName(), subAgentName, sessionId, new AgentStreamContent(sessionId, subAgentName)));
+                k -> new SubEventDetailInfo(toolResultBlock.getId(), toolResultBlock.getName(), subAgentName, sessionId, new AgentStreamContent(sessionId, subAgentName, userId)));
         AgentStreamContent subContent = subEventDetailInfo.getAgentStreamContent();
         // 解析 subagent_event
         JsonNode subagentEvent = parseSubAgentEvent(metadata.get("subagent_event"));

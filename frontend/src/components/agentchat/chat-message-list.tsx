@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react"
-import { BotIcon } from "lucide-react"
 import type {
   ChatItem,
   AgentTurn,
@@ -11,6 +10,7 @@ import { AssistantStepView } from "./steps/assistant-step"
 import { INLINE_TOOL_NAMES } from "./steps/inline-tool-names"
 import { ToolCallStepView } from "./steps/tool-call-step"
 import { TurnDetailTrigger } from "./turn-detail-panel"
+import logoIcon from "@/assets/icon/logo-flyfish.svg"
 
 type ChatMessageListProps = {
   items: ChatItem[]
@@ -29,36 +29,38 @@ function ChatMessageList({ items, isLoading, activeTurnId, onTurnClick, onToolRe
   }, [items])
 
   return (
-    <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-6 py-6">
-      {items.map((item) => {
-        if (isUserMessage(item)) {
+    <div className="flex-1 overflow-y-auto">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-7 px-4 py-8 sm:px-6">
+        {items.map((item) => {
+          if (isUserMessage(item)) {
+            return (
+              <UserMessageItem
+                key={item.id}
+                content={item.content}
+                timestamp={item.timestamp}
+              />
+            )
+          }
+
+          if (!isAgentTurn(item)) return null
+
           return (
-            <UserMessageItem
+            <AgentTurnItem
               key={item.id}
-              content={item.content}
-              timestamp={item.timestamp}
+              turn={item}
+              isActive={activeTurnId === item.id}
+              onDetailClick={() => onTurnClick(item)}
+              onToolResult={onToolResult}
             />
           )
-        }
+        })}
 
-        if (!isAgentTurn(item)) return null
+        {isLoading &&
+          lastItem &&
+          isUserMessage(lastItem) && <TypingIndicator />}
 
-        return (
-          <AgentTurnItem
-            key={item.id}
-            turn={item}
-            isActive={activeTurnId === item.id}
-            onDetailClick={() => onTurnClick(item)}
-            onToolResult={onToolResult}
-          />
-        )
-      })}
-
-      {isLoading &&
-        lastItem &&
-        isUserMessage(lastItem) && <TypingIndicator />}
-
-      <div ref={bottomRef} />
+        <div ref={bottomRef} />
+      </div>
     </div>
   )
 }
@@ -71,16 +73,26 @@ function isAgentTurn(item: ChatItem): item is AgentTurn {
   return "steps" in item
 }
 
+// ─── 智能体头像 ──────────────────────────────────────────────────────────────
+
+function AgentAvatar() {
+  return (
+    <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-card shadow-sm ring-1 ring-border/60">
+      <img src={logoIcon} alt="" className="size-4" />
+    </div>
+  )
+}
+
 // ─── 用户消息 ─────────────────────────────────────────────────────────────────
 
 function UserMessageItem({ content, timestamp }: { content: string; timestamp: string }) {
   return (
-    <div className="flex flex-row-reverse gap-3">
-      <div className="flex max-w-[72%] flex-col items-end gap-1.5">
-        <div className="rounded-2xl rounded-tr-sm bg-primary px-4 py-3 text-sm leading-relaxed text-primary-foreground">
+    <div className="flex flex-row-reverse">
+      <div className="flex max-w-[75%] flex-col items-end gap-1.5">
+        <div className="rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-sm leading-relaxed text-primary-foreground shadow-sm">
           <span className="whitespace-pre-wrap">{content}</span>
         </div>
-        <span className="px-1 text-xs text-muted-foreground/50">{timestamp}</span>
+        <span className="px-1 text-[11px] text-muted-foreground/50">{timestamp}</span>
       </div>
     </div>
   )
@@ -110,12 +122,9 @@ function AgentTurnItem({
 
   return (
     <div className="flex gap-3">
-      {/* 头像 */}
-      <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/8 ring-1 ring-primary/15 mt-0.5">
-        <BotIcon className="size-3.5 text-primary/70" />
-      </div>
+      <AgentAvatar />
 
-      <div className="flex max-w-[72%] flex-col gap-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
         {/* 思考/工具调用触发标签（点击展开右侧面板） */}
         <TurnDetailTrigger turn={turn} isActive={isActive} onClick={onDetailClick} />
 
@@ -128,7 +137,7 @@ function AgentTurnItem({
           )
         )}
 
-        <span className="px-1 text-xs text-muted-foreground/50">{turn.timestamp}</span>
+        <span className="px-1 text-[11px] text-muted-foreground/50">{turn.timestamp}</span>
       </div>
     </div>
   )
@@ -139,10 +148,8 @@ function AgentTurnItem({
 function TypingIndicator() {
   return (
     <div className="flex gap-3">
-      <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/8 ring-1 ring-primary/15 mt-0.5">
-        <BotIcon className="size-3.5 text-primary/70" />
-      </div>
-      <div className="flex items-center gap-1 rounded-2xl rounded-tl-sm bg-muted/60 px-4 py-3 ring-1 ring-border/40">
+      <AgentAvatar />
+      <div className="flex items-center gap-1 rounded-2xl rounded-tl-md bg-muted/70 px-4 py-3">
         <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground/50 [animation-delay:0ms]" />
         <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground/50 [animation-delay:150ms]" />
         <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground/50 [animation-delay:300ms]" />

@@ -188,7 +188,7 @@
     --chart-3: var(--aidb-6);
     --chart-4: var(--aidc-6);
     --chart-5: var(--neu-7);
-    --radius: 0.25rem;
+    --radius: 0.625rem;
     --sidebar: var(--neu-1);
     --sidebar-foreground: var(--neu-9);
     --sidebar-primary: var(--core-6);
@@ -245,9 +245,30 @@
     @apply border-border outline-ring/50;
     }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
     }
   html {
     @apply font-sans;
     }
+
+  /* 选中文字高亮 */
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 18%, transparent);
+  }
+
+  /* 精致滚动条 */
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--neu-7) 30%, transparent);
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--neu-7) 50%, transparent);
+  }
 }

@@ -1,22 +1,22 @@
 package com.flyfish.agent.agent.healthagent;
 
 import com.flyfish.agent.agent.SubAgentRegistry;
-import com.flyfish.agent.agent.SubAgentToMainAgentToolkitRegistrar;
+import com.flyfish.agent.agent.common.config.SkillRepositoryConfig;
 import com.flyfish.agent.agent.common.progress.SubAgentProgressTool;
-import com.flyfish.agent.agent.common.stats.SkillStatisticsHook;
+import com.flyfish.agent.agent.common.stats.SkillStatisticsMiddleware;
+import com.flyfish.agent.agent.mcp.McpToolkitFactory;
 import com.flyfish.agent.biz.dal.common.mapper.SkillCallStatsMapper;
 import com.flyfish.agent.infrastructure.util.PromptReader;
-import io.agentscope.core.ReActAgent;
-import io.agentscope.core.formatter.dashscope.DashScopeChatFormatter;
-import io.agentscope.core.memory.autocontext.AutoContextConfig;
-import io.agentscope.core.memory.autocontext.AutoContextHook;
-import io.agentscope.core.memory.autocontext.AutoContextMemory;
-import io.agentscope.core.model.DashScopeChatModel;
-import io.agentscope.core.model.EndpointType;
+import io.agentscope.core.agent.Agent;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.tool.Toolkit;
-import io.agentscope.core.tool.subagent.SubAgentConfig;
-import io.agentscope.core.tool.subagent.SubAgentProvider;
+import io.agentscope.extensions.model.dashscope.DashScopeChatModel;
+import io.agentscope.extensions.model.dashscope.EndpointType;
+import io.agentscope.extensions.model.dashscope.formatter.DashScopeChatFormatter;
+import io.agentscope.harness.agent.HarnessAgent;
+import io.agentscope.harness.agent.memory.compaction.CompactionConfig;
+import io.agentscope.spring.boot.agui.common.AguiAgentRegistryCustomizer;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -30,9 +30,7 @@ import java.util.List;
  * 管理用户健康，查询疾病档案、健康指标、检查检验、用药记录等信息，
  * 并基于查询结果制定饮食、运动等健康管理方案。
  * <p>
- * 通过 {@link SubAgentProvider} 暴露，由主 Agent 的 Toolkit 以 SubAgentTool 形式挂载。
- * <p>
- * Model 实例由本配置独立构建，不依赖 MainAgentConfig 的 Bean，避免跨智能体耦合。
+ * 通过 {@link HarnessAgent.Builder#subagentFactory} 暴露，由主 Agent 通过 agent_spawn 工具动态创建。
  *
  * @since 2026-06-22
  */
@@ -41,10 +39,20 @@ import java.util.List;
 public class HealthAgentConfig {
 
     public static final String SUB_AGENT_NAME = "健康管理师";
-    public static final String MAIN_AGENT_SUB_AGENT_TOOL_NAME = "agent_health_manager";
+
+    /**
+     * 统一英文 code，subagentFactory 注册 key、AG-UI 独立入口 agentId、前端 skill.id 三处共用。
+     * 主 Agent 通过 agent_spawn 协调时，框架会自动生成工具名 agent_health-manager。
+     */
+    public static final String AGENT_CODE = "health-manager";
+
+    /** MCP 授权标识：对应配置 agentflyfish.mcp.agent-servers.<code> 的 key */
+    public static final String MCP_AGENT_CODE = "healthagent";
 
     private final SkillCallStatsMapper skillCallStatsMapper;
     private final SubAgentRegistry subAgentRegistry;
+    private final SkillRepositoryConfig skillRepositoryConfig;
+    private final McpToolkitFactory mcpToolkitFactory;
 
     private volatile Toolkit sharedToolkit;
 
@@ -55,9 +63,28 @@ public class HealthAgentConfig {
     private volatile Model textModel;
 
     public HealthAgentConfig(SkillCallStatsMapper skillCallStatsMapper,
-                             SubAgentRegistry subAgentRegistry) {
+                             SubAgentRegistry subAgentRegistry,
+                             SkillRepositoryConfig skillRepositoryConfig,
+                             McpToolkitFactory mcpToolkitFactory) {
         this.skillCallStatsMapper = skillCallStatsMapper;
         this.subAgentRegistry = subAgentRegistry;
+        this.skillRepositoryConfig = skillRepositoryConfig;
+        this.mcpToolkitFactory = mcpToolkitFactory;
+    }
+
+    /**
+     * 启动时注册前端展示元数据，保证无需 spawn 也能出现在专家列表。
+     */
+    @PostConstruct
+    public void registerToSubAgentRegistry() {
+        subAgentRegistry.register(
+                SUB_AGENT_NAME,
+                "健康指标与用药记录管理、疾病档案查询、四类疾病风险评估、健康管理方案制定与效果评价",
+                AGENT_CODE,
+                "HeartPulse", "在线 · 专注健康管理",
+                List.of("疾病档案查询", "健康指标管理", "用药记录管理", "疾病风险评估", "管理方案制定", "管理效果评价"),
+                List.of("健康档案", "风险评估", "方案制定", "效果评价"),
+                "帮我评估一下这位患者的高血压风险，并制定饮食运动管理方案。");
     }
 
     /**
@@ -82,72 +109,67 @@ public class HealthAgentConfig {
     }
 
     /**
-     * 向主 Agent 提供：以 SubAgentTool 形式将 healthAgent 挂到其 Toolkit 上。
-     */
-    @Bean
-    public SubAgentToMainAgentToolkitRegistrar healthSubAgentToMainAgentRegistration() {
-        sharedToolkit = buildSharedToolkit();
-        SubAgentProvider<ReActAgent> provider = this::createHealthAgent;
-
-        subAgentRegistry.register(
-                SUB_AGENT_NAME,
-                "查询疾病档案、健康指标、检查检验、用药记录，制定个性化饮食运动健康管理方案",
-                MAIN_AGENT_SUB_AGENT_TOOL_NAME,
-                "HeartPulse", "在线 · 专注健康管理",
-                List.of("疾病档案查询", "健康指标分析", "检查检验解读", "用药管理", "饮食方案", "运动处方"),
-                List.of("健康档案", "指标分析", "方案制定", "用药指导"),
-                "帮我查一下最近的健康指标，制定一个饮食运动方案。");
-
-        return toolkit -> {
-            String description = "健管智能体，查询用户的疾病档案、健康指标、检查检验报告、用药记录，"
-                    + "并基于数据制定个性化的饮食控制、运动管理、用药提醒等健康管理方案。";
-            toolkit.registration()
-                    .subAgent(provider,
-                            SubAgentConfig.builder()
-                                    .toolName(MAIN_AGENT_SUB_AGENT_TOOL_NAME)
-                                    .description(description)
-                                    .forwardEvents(true)
-                                    .build())
-                    .apply();
-            log.info("mainAgent 子智能体注册完成, toolName={}", MAIN_AGENT_SUB_AGENT_TOOL_NAME);
-        };
-    }
-
-    /**
-     * 公开方法：创建健管 Agent 实例（供外部调用）。
+     * 公开方法：创建健管 Agent 实例（供主 Agent 的 subagentFactory 调用）。
      * 每次调用返回全新实例，避免状态泄漏。
      */
-    public ReActAgent createAgent() {
-        return createHealthAgent();
-    }
+    public Agent createAgent() {
+        ensureToolkit();
 
-    private ReActAgent createHealthAgent() {
         String systemPrompt = PromptReader.readPrompt("healthagent/system.md");
 
-        AutoContextConfig autoContextConfig = AutoContextConfig.builder()
-                .msgThreshold(30)
-                .lastKeep(10)
-                .tokenRatio(0.3)
+        CompactionConfig compactionConfig = CompactionConfig.builder()
+                .triggerMessages(30)
+                .keepMessages(10)
                 .build();
-        Model model = getTextModel();
-        AutoContextMemory memory = new AutoContextMemory(autoContextConfig, model);
 
-        return ReActAgent.builder()
+        return HarnessAgent.builder()
                 .name(SUB_AGENT_NAME)
                 .sysPrompt(systemPrompt)
-                .model(model)
-                .memory(memory)
+                .model(getTextModel())
                 .toolkit(sharedToolkit.copy())
-                .hook(new AutoContextHook())
-                .hook(new SkillStatisticsHook(skillCallStatsMapper, null, SUB_AGENT_NAME, false))
+                .compaction(compactionConfig)
+                .middleware(new SkillStatisticsMiddleware(skillCallStatsMapper, SUB_AGENT_NAME, false))
+                .skillRepository(skillRepositoryConfig.createForAgent("healthagent"))
                 .maxIters(15)
+                .disableFilesystemTools()
+                .disableShellTool()
+                .disableMemoryTools()
+                .disableWorkspaceContext()
                 .build();
+    }
+
+    private void ensureToolkit() {
+        if (sharedToolkit == null) {
+            synchronized (this) {
+                if (sharedToolkit == null) {
+                    sharedToolkit = buildSharedToolkit();
+                }
+            }
+        }
     }
 
     private Toolkit buildSharedToolkit() {
         Toolkit toolkit = new Toolkit();
-        toolkit.registerTool(new SubAgentProgressTool(MAIN_AGENT_SUB_AGENT_TOOL_NAME));
+        toolkit.registerTool(new SubAgentProgressTool(SUB_AGENT_NAME));
         toolkit.registerTool(new HealthAgentTools());
+        mcpToolkitFactory.registerTo(toolkit, MCP_AGENT_CODE);
         return toolkit;
+    }
+
+    /**
+     * 顶层 Agent Bean（单例），供 AG-UI HTTP 入口直接调用。
+     * 前端选中专家后直接用 {@link #AGENT_CODE} 作为 agentId 路由到本智能体，无需经主 Agent 调度。
+     */
+    @Bean
+    public Agent healthAgent() {
+        return createAgent();
+    }
+
+    /**
+     * 注册到 AG-UI Registry，使前端可通过 agentId={@link #AGENT_CODE} 直接调用。
+     */
+    @Bean
+    public AguiAgentRegistryCustomizer healthAgentRegistryCustomizer(Agent healthAgent) {
+        return registry -> registry.registerFactory(AGENT_CODE, () -> healthAgent);
     }
 }

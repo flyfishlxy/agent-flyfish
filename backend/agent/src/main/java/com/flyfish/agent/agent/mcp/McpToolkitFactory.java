@@ -1,12 +1,6 @@
 package com.flyfish.agent.agent.mcp;
 
-import com.flyfish.agent.infrastructure.util.JackSonUtils;
-import io.agentscope.core.message.ContentBlock;
-import io.agentscope.core.message.TextBlock;
-import io.agentscope.core.message.ToolResultBlock;
-import io.agentscope.core.tool.AgentTool;
 import io.agentscope.core.tool.Toolkit;
-import io.agentscope.core.tool.ToolCallParam;
 import io.agentscope.core.tool.mcp.McpClientBuilder;
 import io.agentscope.core.tool.mcp.McpClientWrapper;
 import io.modelcontextprotocol.spec.McpSchema;
@@ -17,23 +11,25 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 import reactor.core.publisher.Mono;
 
-import java.lang.reflect.Method;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
-import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 /**
- * 按配置创建 AgentScope 原生 MCP Toolkit。
+ * 按配置为子智能体注册 AgentScope 2.0 原生 MCP 工具。
  *
- * 
+ * <p>v2 迁移：废弃手写 {@code AgentTool} 包装（旧 McpAgentTool），改用框架原生
+ * {@link Toolkit#registerMcpClient(McpClientWrapper)} —— 内部自动 initialize + listTools，
+ * 并注册原生 {@code McpTool}（自带 outputSchema / presetArguments / 元数据透传）。
+ *
+ * <p>MCP 能力下沉到子智能体（如健管智能体），主智能体不再挂载 MCP。
+ *
  * @since 2026-05-20
  */
 @Slf4j
@@ -47,15 +43,13 @@ public class McpToolkitFactory {
     private static final String TRANSPORT_HTTP = "http";
     private static final String TRANSPORT_SSE = "sse";
     private static final String TRANSPORT_STDIO = "stdio";
-    private static final String PROTOCOL_VERSIONS_METHOD = "protocolVersions";
 
     private final McpProperties properties;
     private final ConcurrentMap<String, McpClientWrapper> clients = new ConcurrentHashMap<>();
 
-    public void registerTo(Toolkit toolkit) {
-        registerTo(toolkit, null);
-    }
-
+    /**
+     * 将 agentName 授权范围内的 MCP server 工具注册到目标 Toolkit。
+     */
     public void registerTo(Toolkit toolkit, String agentName) {
         if (!properties.isEnabled()) {
             log.info("mcp未启用");
@@ -68,22 +62,22 @@ public class McpToolkitFactory {
                 log.info("mcp server未启用, server={}", serverName);
                 return;
             }
-            if (!isServerAllowedForAgent(serverName, agentName, allowedServers)) {
+            if (!isServerAllowedForAgent(serverName, allowedServers)) {
                 log.info("mcp server未授权给agent，已跳过, server={}, agent={}", serverName, agentName);
                 return;
             }
-            log.info("mcp server已授权给agent, server={}, agent={}", serverName, agentName);
             try {
-                registerServer(toolkit, serverName, server, agentName);
-            }
-            catch (Exception e) {
+                McpClientWrapper client = clients.computeIfAbsent(serverName, ignored -> buildClient(serverName, server));
+                Mono.from(toolkit.registerMcpClient(client)).block();
+                log.info("mcp工具注册完成, server={}, agent={}", serverName, agentName);
+            } catch (Exception e) {
                 log.error("mcp server初始化失败，已跳过, server={}, agent={}", serverName, agentName, e);
             }
         });
     }
 
     /**
-     * 列出指定 agent 可用的 MCP 工具信息（不注册到 Toolkit，仅读取描述）
+     * 列出指定 agent 可用的 MCP 工具信息（仅读取描述，不注册到 Toolkit），供前端展示。
      */
     public List<McpToolInfo> listTools(String agentName) {
         if (!properties.isEnabled()) {
@@ -93,15 +87,13 @@ public class McpToolkitFactory {
         List<McpToolInfo> result = new ArrayList<>();
 
         properties.getServers().forEach((serverName, server) -> {
-            if (!server.isEnabled() || !isServerAllowedForAgent(serverName, agentName, allowedServers)) {
+            if (!server.isEnabled() || !isServerAllowedForAgent(serverName, allowedServers)) {
                 return;
             }
             try {
                 McpClientWrapper client = clients.computeIfAbsent(serverName, ignored -> buildClient(serverName, server));
-                ensureInitialized(serverName, client);
-                List<McpSchema.Tool> tools = Mono.from(client.listTools()).block();
-                List<McpSchema.Tool> selectedTools = selectTools(server, tools);
-                for (McpSchema.Tool tool : selectedTools) {
+                Mono.from(client.initialize()).block();
+                for (McpSchema.Tool tool : Mono.from(client.listTools()).block()) {
                     result.add(new McpToolInfo(tool.name(), tool.description() != null ? tool.description() : tool.name(), serverName));
                 }
             } catch (Exception e) {
@@ -119,98 +111,11 @@ public class McpToolkitFactory {
         clients.forEach((serverName, client) -> {
             try {
                 client.close();
-            }
-            catch (Exception e) {
+            } catch (Exception e) {
                 log.warn("关闭mcp client失败, server={}", serverName, e);
             }
         });
         clients.clear();
-    }
-
-    private void registerServer(Toolkit toolkit, String serverName, McpProperties.Server server, String agentName) {
-        McpClientWrapper client = clients.computeIfAbsent(serverName, ignored -> buildClient(serverName, server));
-        ensureInitialized(serverName, client);
-        ensureToolGroup(toolkit, serverName, server);
-        List<McpSchema.Tool> tools = Mono.from(client.listTools()).block();
-        List<McpSchema.Tool> selectedTools = selectTools(server, tools);
-        for (McpSchema.Tool tool : selectedTools) {
-            registerAgentTool(toolkit, serverName, server, client, tool);
-        }
-        log.info("mcp工具注册完成, server={}, agent={}, toolCount={}",
-                serverName, agentName, selectedTools.size());
-    }
-
-    private void ensureToolGroup(Toolkit toolkit, String serverName, McpProperties.Server server) {
-        if (server.getGroup() == null || server.getGroup().isBlank()) {
-            return;
-        }
-        String description = server.getGroupDescription();
-        if (description == null || description.isBlank()) {
-            description = "MCP tools from server " + serverName;
-        }
-        boolean active = server.getActiveGroup() == null || server.getActiveGroup();
-        toolkit.createToolGroup(server.getGroup(), description, active);
-    }
-
-    private List<McpSchema.Tool> selectTools(McpProperties.Server server, List<McpSchema.Tool> tools) {
-        if (CollectionUtils.isEmpty(tools)) {
-            return List.of();
-        }
-        Set<String> enableTools = Set.copyOf(server.getEnableTools());
-        Set<String> disableTools = Set.copyOf(server.getDisableTools());
-        return tools.stream()
-                .filter(Objects::nonNull)
-                .filter(tool -> shouldRegister(tool.name(), enableTools, disableTools))
-                .toList();
-    }
-
-    private boolean isServerAllowedForAgent(String serverName, String agentName, Set<String> allowedServers) {
-        return allowedServers.contains(serverName);
-    }
-
-    private Set<String> resolveAllowedServers(String agentName) {
-        if (agentName == null || agentName.isBlank()) {
-            return Set.copyOf(properties.getServers().keySet());
-        }
-        Map<String, List<String>> agentServers = properties.getAgentServers();
-        if (CollectionUtils.isEmpty(agentServers)) {
-            return Set.copyOf(properties.getServers().keySet());
-        }
-        List<String> allowedServers = agentServers.get(agentName);
-        if (allowedServers == null) {
-            return Set.of();
-        }
-        Set<String> normalizedAllowedServers = new HashSet<>();
-        for (String allowedServer : allowedServers) {
-            if (allowedServer != null && !allowedServer.isBlank()) {
-                normalizedAllowedServers.add(allowedServer.trim());
-            }
-        }
-        return Set.copyOf(normalizedAllowedServers);
-    }
-
-    private boolean shouldRegister(String toolName, Set<String> enableTools, Set<String> disableTools) {
-        if (toolName == null || toolName.isBlank()) {
-            return false;
-        }
-        if (!disableTools.isEmpty() && disableTools.contains(toolName)) {
-            return false;
-        }
-        return enableTools.isEmpty() || enableTools.contains(toolName);
-    }
-
-    private void registerAgentTool(
-            Toolkit toolkit,
-            String serverName,
-            McpProperties.Server server,
-            McpClientWrapper client,
-            McpSchema.Tool tool) {
-        AgentTool agentTool = new McpAgentTool(serverName, client, tool);
-        var registration = toolkit.registration().agentTool(agentTool);
-        if (server.getGroup() != null && !server.getGroup().isBlank()) {
-            registration.group(server.getGroup());
-        }
-        registration.apply();
     }
 
     private McpClientWrapper buildClient(String serverName, McpProperties.Server server) {
@@ -218,15 +123,7 @@ public class McpToolkitFactory {
         applyTransport(builder, serverName, server);
         applyTimeouts(builder, server);
         applyProtocolVersions(builder, server);
-        return Mono.from(builder.buildAsync()).block();
-    }
-
-    private void ensureInitialized(String serverName, McpClientWrapper client) {
-        if (client.isInitialized()) {
-            return;
-        }
-        Mono.from(client.initialize()).block();
-        log.info("mcp client初始化完成, server={}", serverName);
+        return builder.buildSync();
     }
 
     private void applyTransport(McpClientBuilder builder, String serverName, McpProperties.Server server) {
@@ -308,21 +205,33 @@ public class McpToolkitFactory {
             }
         }
         if (!sanitized.isEmpty()) {
-            tryApplyProtocolVersions(builder, sanitized);
+            builder.protocolVersions(sanitized.toArray(String[]::new));
         }
     }
 
-    private void tryApplyProtocolVersions(McpClientBuilder builder, List<String> versions) {
-        try {
-            Method method = builder.getClass().getMethod(PROTOCOL_VERSIONS_METHOD, String[].class);
-            method.invoke(builder, new Object[]{versions.toArray(String[]::new)});
+    private boolean isServerAllowedForAgent(String serverName, Set<String> allowedServers) {
+        return allowedServers.contains(serverName);
+    }
+
+    private Set<String> resolveAllowedServers(String agentName) {
+        if (agentName == null || agentName.isBlank()) {
+            return Set.copyOf(properties.getServers().keySet());
         }
-        catch (NoSuchMethodException e) {
-            log.warn("当前AgentScope版本未提供protocolVersions配置，已忽略。versions={}", versions);
+        Map<String, List<String>> agentServers = properties.getAgentServers();
+        if (CollectionUtils.isEmpty(agentServers)) {
+            return Set.copyOf(properties.getServers().keySet());
         }
-        catch (Exception e) {
-            throw new IllegalStateException("mcp设置protocolVersions失败", e);
+        List<String> allowedServers = agentServers.get(agentName);
+        if (allowedServers == null) {
+            return Set.of();
         }
+        Set<String> normalizedAllowedServers = new HashSet<>();
+        for (String allowedServer : allowedServers) {
+            if (allowedServer != null && !allowedServer.isBlank()) {
+                normalizedAllowedServers.add(allowedServer.trim());
+            }
+        }
+        return Set.copyOf(normalizedAllowedServers);
     }
 
     private String normalize(String transport) {
@@ -331,70 +240,4 @@ public class McpToolkitFactory {
         }
         return transport.trim().toLowerCase(Locale.ROOT);
     }
-
-    private record McpAgentTool(String serverName, McpClientWrapper client, McpSchema.Tool tool) implements AgentTool {
-
-            @Override
-            public String getName() {
-                return tool.name();
-            }
-
-            @Override
-            public String getDescription() {
-                return tool.description() == null ? tool.name() : tool.description();
-            }
-
-            @Override
-            public Map<String, Object> getParameters() {
-                Object schema = tool.inputSchema();
-                if (schema == null) {
-                    return Map.of();
-                }
-                Map<String, Object> parameters = JackSonUtils.fromJsonToMap(JackSonUtils.toJson(schema));
-                return parameters == null ? Map.of() : parameters;
-            }
-
-            @Override
-            public Mono<ToolResultBlock> callAsync(ToolCallParam param) {
-                Map<String, Object> input = param.getInput() == null ? Map.of() : param.getInput();
-                return Mono.from(client.callTool(tool.name(), input))
-                        .map(result -> {
-                            Map<String, Object> metadata = new LinkedHashMap<>();
-                            if (result != null) {
-                                if (result.isError() != null) {
-                                    metadata.put("isError", result.isError());
-                                }
-                                if (result.meta() != null && !result.meta().isEmpty()) {
-                                    metadata.put("meta", result.meta());
-                                }
-                            }
-                            String toolCallId = param.getToolUseBlock() == null ? null : param.getToolUseBlock().getId();
-                            return ToolResultBlock.of(toolCallId, tool.name(), toContentBlocks(result), metadata);
-                        })
-                        .doOnError(error -> log.error("mcp工具调用失败, server={}, toolName={}", serverName, tool.name(), error));
-            }
-
-            private List<ContentBlock> toContentBlocks(McpSchema.CallToolResult result) {
-                if (result == null) {
-                    return List.of(TextBlock.builder().text("").build());
-                }
-                Object structuredContent = result.structuredContent();
-                if (structuredContent != null) {
-                    return List.of(TextBlock.builder().text(JackSonUtils.toJson(structuredContent)).build());
-                }
-                if (CollectionUtils.isEmpty(result.content())) {
-                    return List.of(TextBlock.builder().text("").build());
-                }
-                List<ContentBlock> blocks = new ArrayList<>();
-                for (McpSchema.Content content : result.content()) {
-                    if (content instanceof McpSchema.TextContent textContent) {
-                        blocks.add(TextBlock.builder().text(textContent.text()).build());
-                    }
-                }
-                if (!blocks.isEmpty()) {
-                    return blocks;
-                }
-                return List.of(TextBlock.builder().text(JackSonUtils.toJson(result.content())).build());
-            }
-        }
 }

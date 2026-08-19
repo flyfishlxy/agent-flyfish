@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="ff-body" x1="16" y1="82" x2="110" y2="46" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1e40af"/>
+      <stop offset="0.5" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#06b6d4"/>
+    </linearGradient>
+    <linearGradient id="ff-wing" x1="50" y1="66" x2="98" y2="14" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 大翅膀（胸鳍）- 飞鱼的标志性特征 -->
+  <path d="M54 62 C58 36 78 16 108 10 C101 40 82 60 58 70 Z" fill="url(#ff-wing)"/>
+
+  <!-- 身体 - 修长流线型 -->
+  <path d="M14 74 C28 59 56 51 82 55 C101 58 112 65 116 72 C110 80 96 85 78 86 C54 89 28 85 14 74 Z" fill="url(#ff-body)"/>
+
+  <!-- 尾鳍 - V 形分叉 -->
+  <path d="M20 70 L2 54 C7 66 12 72 20 76 Z" fill="#1e40af"/>
+  <path d="M20 80 L4 96 C9 84 14 78 22 74 Z" fill="#3b82f6"/>
+</svg>

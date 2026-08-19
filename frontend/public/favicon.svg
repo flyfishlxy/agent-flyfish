@@ -1,46 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
-  <g transform="rotate(-25, 56, 60)">
-    <!-- 鱼身 - 修长鱼雷形 -->
-    <path d="M108 60 C102 48, 86 38, 66 36 C48 34, 30 38, 22 46 C18 50, 18 56, 20 60 C18 64, 18 70, 22 74 C30 82, 48 86, 66 84 C86 82, 102 72, 108 64 Z" fill="#3b82f6"/>
-
-    <!-- 叉形尾鳍 -->
-    <path d="M22 46 L6 30 L2 36 L18 48Z" fill="#2563eb"/>
-    <path d="M22 74 L6 90 L2 84 L18 72Z" fill="#2563eb"/>
-    <path d="M20 60 L4 54 L4 66Z" fill="#1e40af"/>
-
-    <!-- 背鳍 -->
-    <path d="M54 36 C56 28, 66 22, 78 24 C80 24, 78 30, 74 34 C66 34, 56 36, 54 36Z" fill="#2563eb"/>
-
-    <!-- AI 电路走线 -->
-    <line x1="28" y1="60" x2="52" y2="52" stroke="#06b6d4" stroke-width="2" opacity="0.7"/>
-    <line x1="52" y1="52" x2="74" y2="50" stroke="#06b6d4" stroke-width="2" opacity="0.6"/>
-    <line x1="74" y1="50" x2="96" y2="54" stroke="#06b6d4" stroke-width="2" opacity="0.5"/>
-    <line x1="32" y1="68" x2="56" y2="64" stroke="#06b6d4" stroke-width="1.5" opacity="0.5"/>
-    <line x1="56" y1="64" x2="80" y2="62" stroke="#06b6d4" stroke-width="1.5" opacity="0.4"/>
-    <line x1="52" y1="52" x2="56" y2="64" stroke="#06b6d4" stroke-width="1.2" opacity="0.4"/>
-    <line x1="74" y1="50" x2="80" y2="62" stroke="#06b6d4" stroke-width="1.2" opacity="0.35"/>
-
-    <!-- AI 神经节点 -->
-    <circle cx="28" cy="60" r="3.5" fill="#06b6d4" opacity="0.8"/>
-    <circle cx="52" cy="52" r="3" fill="#06b6d4" opacity="0.7"/>
-    <circle cx="74" cy="50" r="3" fill="#06b6d4" opacity="0.6"/>
-    <circle cx="96" cy="54" r="2.5" fill="#06b6d4" opacity="0.5"/>
-    <circle cx="32" cy="68" r="2" fill="#06b6d4" opacity="0.5"/>
-    <circle cx="56" cy="64" r="2" fill="#06b6d4" opacity="0.4"/>
-    <circle cx="80" cy="62" r="2" fill="#06b6d4" opacity="0.35"/>
-
-    <!-- AI 眼 -->
-    <circle cx="98" cy="50" r="6" fill="#e0f2fe"/>
-    <circle cx="98" cy="50" r="4" fill="#0ea5e9"/>
-    <circle cx="98" cy="50" r="2" fill="#0c4a6e"/>
-    <circle cx="99" cy="49" r="0.8" fill="#ffffff"/>
-    <circle cx="98" cy="50" r="9" fill="none" stroke="#06b6d4" stroke-width="0.8" opacity="0.5" stroke-dasharray="2.5 2"/>
-  </g>
-
-  <!-- 水花 -->
-  <path d="M20 100 Q32 92, 42 96 Q52 100, 62 94 Q72 88, 82 94" stroke="#93c5fd" stroke-width="2" fill="none" opacity="0.6"/>
-  <path d="M28 106 Q36 100, 44 104 Q52 108, 60 102 Q66 98, 70 102" stroke="#93c5fd" stroke-width="1.2" fill="none" opacity="0.4"/>
-  <circle cx="24" cy="90" r="2" fill="#93c5fd" opacity="0.6"/>
-  <circle cx="48" cy="88" r="1.5" fill="#93c5fd" opacity="0.5"/>
-  <circle cx="72" cy="90" r="2" fill="#93c5fd" opacity="0.4"/>
+  <defs>
+    <linearGradient id="ff-body" x1="16" y1="82" x2="110" y2="46" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1e40af"/>
+      <stop offset="0.5" stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#06b6d4"/>
+    </linearGradient>
+    <linearGradient id="ff-wing" x1="50" y1="66" x2="98" y2="14" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3b82f6"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+  </defs>
+  <path d="M54 62 C58 36 78 16 108 10 C101 40 82 60 58 70 Z" fill="url(#ff-wing)"/>
+  <path d="M14 74 C28 59 56 51 82 55 C101 58 112 65 116 72 C110 80 96 85 78 86 C54 89 28 85 14 74 Z" fill="url(#ff-body)"/>
+  <path d="M20 70 L2 54 C7 66 12 72 20 76 Z" fill="#1e40af"/>
+  <path d="M20 80 L4 96 C9 84 14 78 22 74 Z" fill="#3b82f6"/>
 </svg>

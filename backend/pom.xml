@@ -28,7 +28,7 @@
         <!-- Spring AI 版本号 -->
         <spring-ai.version>1.1.3</spring-ai.version>
         <!-- AgentScope 版本号 -->
-        <agentscope.version>1.0.12</agentscope.version>
+        <agentscope.version>2.0.0</agentscope.version>
         <!-- Guava（覆盖 agentscope-core 传递依赖的 33.5.0-jre，该版本在私服不可用） -->
         <guava.version>33.4.0-jre</guava.version>
         <!-- Lombok（1.18.46+ 支持 JDK 26） -->
@@ -161,11 +161,27 @@
                 <artifactId>spring-ai-alibaba-observation-extension</artifactId>
                 <version>${spring-ai-alibaba.version}</version>
             </dependency>
+            <!-- AgentScope MySQL 扩展（会话状态存储 / 分布式存储） -->
             <dependency>
                 <groupId>io.agentscope</groupId>
-                <artifactId>agentscope-extensions-session-mysql</artifactId>
-                <version>1.0.9</version>
-                <scope>compile</scope>
+                <artifactId>agentscope-extensions-mysql</artifactId>
+                <version>${agentscope.version}</version>
+            </dependency>
+            <!-- HarnessAgent（v2 新增，工作区 + 记忆 + 子智能体管理） -->
+            <dependency>
+                <groupId>io.agentscope</groupId>
+                <artifactId>agentscope-harness</artifactId>
+                <version>${agentscope.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.agentscope</groupId>
+                <artifactId>agentscope-extensions-model-openai</artifactId>
+                <version>${agentscope.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.agentscope</groupId>
+                <artifactId>agentscope-extensions-model-dashscope</artifactId>
+                <version>${agentscope.version}</version>
             </dependency>
             <!-- ULID 生成器 -->
             <dependency>

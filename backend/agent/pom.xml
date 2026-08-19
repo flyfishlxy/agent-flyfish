@@ -32,10 +32,16 @@
             <artifactId>com.flyfish.agent.biz</artifactId>
         </dependency>
 
-        <!-- AgentScope 主包（含 AutoContextMemory 等扩展类） -->
+        <!-- AgentScope 核心（共享模型契约 / ReActAgent / Tool / 消息模型） -->
         <dependency>
             <groupId>io.agentscope</groupId>
-            <artifactId>agentscope</artifactId>
+            <artifactId>agentscope-core</artifactId>
+        </dependency>
+
+        <!-- HarnessAgent（v2：工作区 + 记忆 + 子智能体管理） -->
+        <dependency>
+            <groupId>io.agentscope</groupId>
+            <artifactId>agentscope-harness</artifactId>
         </dependency>
 
         <!-- AgentScope AG-UI 扩展 + Spring Boot Starter（从 infrastructure 迁移） -->
@@ -54,15 +60,16 @@
             <artifactId>spring-ai-starter-mcp-client</artifactId>
         </dependency>
 
+        <!-- AgentScope MySQL 扩展（会话状态存储） -->
         <dependency>
             <groupId>io.agentscope</groupId>
-            <artifactId>agentscope-extensions-session-mysql</artifactId>
-            <scope>compile</scope>
+            <artifactId>agentscope-extensions-mysql</artifactId>
         </dependency>
-        <!-- AgentScope Skill MySQL 持久化 -->
+
+        <!-- DashScope 模型扩展（DashScopeChatModel 自 2.0.0 起从 core 迁出） -->
         <dependency>
             <groupId>io.agentscope</groupId>
-            <artifactId>agentscope-extensions-skill-mysql-repository</artifactId>
+            <artifactId>agentscope-extensions-model-dashscope</artifactId>
         </dependency>
         <dependency>
             <groupId>com.alibaba.cloud.ai</groupId>

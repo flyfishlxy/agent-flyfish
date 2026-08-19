@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 FlyfishX Contributors. All rights reserved.
+ * Copyright (c) 2025 Flyfish Contributors. All rights reserved.
  * Licensed under the Apache License, Version 2.0.
  */
 package com.flyfish.agent.infrastructure.util;

@@ -30,7 +30,7 @@ export interface UseAguiChatReturn {
   items: ChatItem[]
   isLoading: boolean
   error: string | null
-  sendMessage: (text: string) => Promise<void>
+  sendMessage: (text: string, agentId?: string) => Promise<void>
   /**
    * 提交工具调用结果（HITL ask_user 确认）。
    * @param toolCallId  工具调用 ID（来自 ToolCallStep.id）
@@ -45,8 +45,6 @@ export interface UseAguiChatReturn {
    * @param historyItems  已转换好的 ChatItem[]
    */
   loadHistory: (threadId: string, historyItems: ChatItem[]) => void
-  /** 设置当前工作空间 ID，后续对话将自动关联 */
-  setWorkspaceId: (id: string | null) => void
 }
 
 /**
@@ -61,7 +59,6 @@ export function useAguiChat(): UseAguiChatReturn {
   const [items, setItems] = useState<ChatItem[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [workspaceId, setWorkspaceId] = useState<string | null>(null)
 
   const threadIdRef = useRef<string>(uuidv4())
   const abortControllerRef = useRef<AbortController | null>(null)
@@ -143,7 +140,7 @@ export function useAguiChat(): UseAguiChatReturn {
   // ─── 发送消息 ────────────────────────────────────────────────────────────────
 
   const sendMessage = useCallback(
-    async (text: string) => {
+    async (text: string, agentId?: string) => {
       if (!text.trim() || isLoading) return
       setError(null)
 
@@ -183,7 +180,7 @@ export function useAguiChat(): UseAguiChatReturn {
         messages: [{ id: userMsgId, role: "user" as const, content: text.trim(), toolCalls: null, toolCallId: null }] as AguiMessage[],
         context: [],
         state: null,
-        forwardedProps: workspaceId ? { workspaceId } : null,
+        forwardedProps: null,
       }
 
       // 缓存在阶段创建之前到达的业务工具调用，key=sourceToolCallId
@@ -191,7 +188,7 @@ export function useAguiChat(): UseAguiChatReturn {
 
       try {
         await runAgent(
-          AGENT_ID,
+          agentId ?? AGENT_ID,
           input,
           {
             onRunStarted: () => {
@@ -526,7 +523,7 @@ export function useAguiChat(): UseAguiChatReturn {
         messages: [toolMessage],
         context: [],
         state: null,
-        forwardedProps: workspaceId ? { workspaceId } : null,
+        forwardedProps: null,
       }
 
       // 缓存在阶段创建之前到达的业务工具调用，key=sourceToolCallId
@@ -779,5 +776,5 @@ export function useAguiChat(): UseAguiChatReturn {
     [isLoading, appendStep, updateStep]
   )
 
-  return { items, isLoading, error, sendMessage, submitToolResult, clearMessages, abort, loadHistory, setWorkspaceId }
+  return { items, isLoading, error, sendMessage, submitToolResult, clearMessages, abort, loadHistory }
 }

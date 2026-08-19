@@ -1,5 +1,6 @@
 ---
 name: code-review
+display-name: 代码审查专家
 description: 对代码变更进行多维度审查，结合项目技术栈（Spring Boot + MyBatis + AgentScope + React）进行专项检查，输出结构化报告
 license: MIT
 metadata:

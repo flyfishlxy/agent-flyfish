@@ -1,27 +1,21 @@
-import { useEffect, useRef, useState } from "react"
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react"
 import {
   SendHorizonalIcon,
   SquareIcon,
   SparklesIcon,
-  FolderIcon,
-  FolderOpenIcon,
-  CheckIcon,
+  BotIcon,
+  XIcon,
 } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
 import { SkillPicker } from "@/components/agentchat/skill-picker"
-import {
-  fetchWorkspaces,
-  type SkillItem,
-  type Workspace,
-} from "@/api"
+import { type SkillItem } from "@/api"
 import { cn } from "@/lib/utils"
 
 // ─── ChatInputBar ────────────────────────────────────────────────────────────
+
+type ChatInputBarHandle = {
+  /** 聚焦输入框（欢迎页点击建议卡片后调用） */
+  focus: () => void
+}
 
 type ChatInputBarProps = {
   onSend?: (text: string) => void
@@ -29,52 +23,79 @@ type ChatInputBarProps = {
   onChange?: (value: string) => void
   isLoading?: boolean
   onAbort?: () => void
-  /** 当前工作空间 ID（null = 未选择） */
-  workspaceId?: string | null
-  /** 工作空间变更 */
-  onWorkspaceChange?: (workspaceId: string | null) => void
+  /** 当前选中的专家（子智能体），选中后直接调用其能力，按钮显示专家名 */
+  selectedAgent?: SkillItem | null
+  /** 选择/取消专家回调 */
+  onAgentSelect?: (agent: SkillItem | null) => void
 }
 
-function ChatInputBar({ onSend, value = "", onChange, isLoading, onAbort, workspaceId, onWorkspaceChange }: ChatInputBarProps) {
+const ChatInputBar = forwardRef<ChatInputBarHandle, ChatInputBarProps>(function ChatInputBar(
+  { onSend, value = "", onChange, isLoading, onAbort, selectedAgent = null, onAgentSelect },
+  ref,
+) {
   const [inputValue, setInputValue] = useState(value)
-  const [showPicker, setShowPicker] = useState(false)
+  // null=关闭；"all"=斜杠命令触发的混合面板；"agent"=专家；"skill"=技能
+  const [pickerType, setPickerType] = useState<"agent" | "skill" | "all" | null>(null)
   const [pickerQuery, setPickerQuery] = useState("")
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  const showPicker = pickerType !== null
+  const canSend = inputValue.trim().length > 0
 
   const handleInput = (v: string) => {
     setInputValue(v)
     onChange?.(v)
 
     if (v === "/") {
-      setShowPicker(true)
+      setPickerType("all")
       setPickerQuery("")
     } else if (v.startsWith("/") && showPicker) {
       setPickerQuery(v.slice(1))
     } else if (showPicker && !v.startsWith("/")) {
-      setShowPicker(false)
+      setPickerType(null)
       setPickerQuery("")
     }
   }
 
   const handleSkillSelect = (skill: SkillItem) => {
-    const newText = `/${skill.id} `
+    // 专家：直接调用对应子智能体能力，不插入文本框
+    if (skill.type === "agent") {
+      onAgentSelect?.(skill)
+      setPickerType(null)
+      setPickerQuery("")
+      // 斜杠命令模式下的 /xxx 仅作搜索过滤，选中专家后清空残留
+      if (inputValue.startsWith("/")) {
+        setInputValue("")
+        onChange?.("")
+      }
+      textareaRef.current?.focus()
+      return
+    }
+    // 技能 / MCP 工具：插入中文名称到对话框
+    const newText = `/${skill.name} `
     setInputValue(newText)
     onChange?.(newText)
-    setShowPicker(false)
+    setPickerType(null)
     setPickerQuery("")
     textareaRef.current?.focus()
   }
 
   const handlePickerClose = () => {
-    setShowPicker(false)
+    setPickerType(null)
     setPickerQuery("")
   }
 
+  const togglePicker = (type: "agent" | "skill") => {
+    setPickerQuery("")
+    setPickerType((prev) => (prev === type ? null : type))
+    textareaRef.current?.focus()
+  }
+
   const handleSend = () => {
-    if (!inputValue.trim()) return
+    if (!canSend) return
     onSend?.(inputValue.trim())
     setInputValue("")
-    setShowPicker(false)
+    setPickerType(null)
     setPickerQuery("")
   }
 
@@ -82,209 +103,108 @@ function ChatInputBar({ onSend, value = "", onChange, isLoading, onAbort, worksp
     setInputValue(value)
   }, [value])
 
+  useImperativeHandle(ref, () => ({
+    focus: () => textareaRef.current?.focus(),
+  }), [])
+
   return (
-    <div className="relative shrink-0 border-t border-border/60 bg-background/80 px-6 py-4 backdrop-blur-sm">
-      {/* 技能选择面板 */}
-      {showPicker && (
-        <SkillPicker
-          query={pickerQuery}
-          onSelect={handleSkillSelect}
-          onClose={handlePickerClose}
-        />
-      )}
+    <div className="shrink-0 bg-background/95 px-4 pb-5 pt-3 backdrop-blur-sm sm:px-6">
+      <div className="relative mx-auto w-full max-w-3xl">
+        {/* 技能选择面板 */}
+        {showPicker && (
+          <SkillPicker
+            query={pickerQuery}
+            filterType={pickerType === "all" ? undefined : pickerType}
+            searchable={pickerType === "skill"}
+            onSelect={handleSkillSelect}
+            onClose={handlePickerClose}
+          />
+        )}
 
-      <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-card shadow-sm transition-shadow focus-within:shadow-md focus-within:border-border">
-        <textarea
-          ref={textareaRef}
-          rows={2}
-          value={inputValue}
-          onChange={(e) => handleInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (showPicker && ["Enter", "ArrowUp", "ArrowDown", "Escape"].includes(e.key)) {
-              return
-            }
-            if (e.key === "Enter" && !e.shiftKey && !isLoading) {
-              e.preventDefault()
-              handleSend()
-            }
-          }}
-          disabled={isLoading}
-          placeholder={isLoading ? "智能体正在思考中…" : "输入您的问题…"}
-          className="w-full resize-none bg-transparent px-4 pt-3 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground/60 focus:outline-none disabled:cursor-not-allowed"
-        />
+        <div className="flex flex-col gap-1 rounded-2xl border border-border/70 bg-card shadow-md shadow-black/[0.03] transition-all focus-within:border-primary/40 focus-within:shadow-lg focus-within:ring-4 focus-within:ring-primary/10">
+          <textarea
+            ref={textareaRef}
+            rows={2}
+            value={inputValue}
+            onChange={(e) => handleInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (showPicker && ["Enter", "ArrowUp", "ArrowDown", "Escape"].includes(e.key)) {
+                return
+              }
+              if (e.key === "Enter" && !e.shiftKey && !isLoading) {
+                e.preventDefault()
+                handleSend()
+              }
+            }}
+            disabled={isLoading}
+            placeholder={isLoading ? "智能体正在思考中…" : "输入您的问题…"}
+            className="w-full resize-none bg-transparent px-4 pt-3.5 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground/50 focus:outline-none disabled:cursor-not-allowed"
+          />
 
-        <div className="flex items-center justify-between px-3 pb-2.5">
-          {/* 左侧：工作空间 + 技能 */}
-          <div className="flex items-center gap-1">
-            {/* 工作空间选择 */}
-            {onWorkspaceChange && (
-              <WorkspaceButton
-                value={workspaceId ?? null}
-                onChange={onWorkspaceChange}
-              />
+          <div className="flex items-center justify-between px-2.5 pb-2.5">
+            {/* 左侧：召唤专家 / 选择技能 */}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => (selectedAgent ? onAgentSelect?.(null) : togglePicker("agent"))}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors",
+                  pickerType === "agent" || selectedAgent
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground/60 hover:bg-muted hover:text-foreground"
+                )}
+              >
+                <BotIcon className="size-3.5" />
+                <span>{selectedAgent ? selectedAgent.name : "召唤专家"}</span>
+                {selectedAgent && <XIcon className="size-3" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => togglePicker("skill")}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition-colors",
+                  pickerType === "skill"
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground/60 hover:bg-muted hover:text-foreground"
+                )}
+              >
+                <SparklesIcon className="size-3.5" />
+                <span>选择技能</span>
+              </button>
+            </div>
+
+            {/* 右侧：发送 / 停止按钮 */}
+            {isLoading ? (
+              <button
+                type="button"
+                onClick={onAbort}
+                title="停止生成"
+                className="flex size-8 items-center justify-center rounded-full border border-border/70 bg-card text-foreground shadow-sm transition-colors hover:bg-muted"
+              >
+                <SquareIcon className="size-3" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSend}
+                disabled={!canSend}
+                title="发送"
+                className={cn(
+                  "flex size-8 items-center justify-center rounded-full transition-all",
+                  canSend
+                    ? "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
+                    : "bg-muted text-muted-foreground/50"
+                )}
+              >
+                <SendHorizonalIcon className="size-3.5" />
+              </button>
             )}
-
-            {/* 技能按钮 */}
-            <button
-              type="button"
-              onClick={() => {
-                setShowPicker((prev) => !prev)
-                setPickerQuery("")
-              }}
-              className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors ${
-                showPicker
-                  ? "bg-primary/10 text-primary"
-                  : "text-muted-foreground/50 hover:text-muted-foreground hover:bg-muted/50"
-              }`}
-            >
-              <SparklesIcon className="size-3.5" />
-              <span>技能</span>
-            </button>
           </div>
-
-          {/* 右侧：发送按钮 */}
-          {isLoading ? (
-            <Button
-              size="icon"
-              variant="outline"
-              onClick={onAbort}
-              className="size-8 rounded-lg"
-            >
-              <SquareIcon className="size-3.5" />
-            </Button>
-          ) : (
-            <Button
-              size="icon"
-              onClick={handleSend}
-              disabled={!inputValue.trim()}
-              className="size-8 rounded-lg"
-            >
-              <SendHorizonalIcon className="size-3.5" />
-            </Button>
-          )}
         </div>
       </div>
     </div>
   )
-}
+})
 
-// ─── WorkspaceButton（只读选择，从已有工作空间中选取） ──────────
-
-function WorkspaceButton({
-  value,
-  onChange,
-}: {
-  value: string | null
-  onChange: (id: string | null) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
-  const [isLoading, setIsLoading] = useState(false)
-  // 立即显示的选中名称（避免依赖异步列表匹配）
-  const [selectedName, setSelectedName] = useState<string | null>(null)
-
-  const selected = workspaces.find((w) => String(w.id) === value)
-  const displayName = selected?.name ?? selectedName
-
-  const loadWorkspaces = async () => {
-    setIsLoading(true)
-    try {
-      const list = await fetchWorkspaces()
-      setWorkspaces(list)
-      // 同步：如果已有外部 value 但没本地名称，从新列表中补齐
-      if (value && !selectedName) {
-        const found = list.find((w) => String(w.id) === value)
-        if (found) setSelectedName(found.name)
-      }
-    } catch {
-      setWorkspaces([])
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    if (open) loadWorkspaces()
-  }, [open])
-
-  useEffect(() => {
-    loadWorkspaces()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  useEffect(() => {
-    if (value && workspaces.length > 0 && !workspaces.find((w) => String(w.id) === value)) {
-      loadWorkspaces()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value])
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={cn(
-            "group flex items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors",
-            displayName
-              ? "text-primary bg-primary/8 hover:bg-primary/12"
-              : "text-muted-foreground/50 hover:bg-muted/50 hover:text-muted-foreground"
-          )}
-        >
-          {displayName ? (
-            <>
-              <FolderOpenIcon className="size-3.5" />
-              <span className="max-w-[100px] truncate">{displayName}</span>
-            </>
-          ) : (
-            <>
-              <FolderIcon className="size-3.5" />
-              <span>工作空间</span>
-            </>
-          )}
-        </button>
-      </PopoverTrigger>
-
-      <PopoverContent align="start" sideOffset={4} className="w-64 p-0 shadow-lg">
-        {workspaces.length > 0 ? (
-          <div className="max-h-48 overflow-y-auto p-1">
-            <div className="px-2.5 py-1.5 text-[10px] font-medium text-muted-foreground/60 uppercase tracking-wider">
-              最近
-            </div>
-            {workspaces.map((ws) => (
-              <button
-                key={ws.id}
-                type="button"
-                onClick={() => {
-                  setSelectedName(ws.name)
-                  onChange(String(ws.id))
-                  setOpen(false)
-                }}
-                className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-muted/50"
-              >
-                <span
-                  className="flex size-6 shrink-0 items-center justify-center rounded-md text-xs"
-                  style={{ backgroundColor: ws.color + "18", color: ws.color }}
-                >
-                  {ws.icon || "📁"}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm text-foreground">{ws.name}</p>
-                </div>
-                {String(ws.id) === value && (
-                  <CheckIcon className="size-4 shrink-0 text-primary" />
-                )}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="px-2.5 py-4 text-center text-xs text-muted-foreground/50">
-            {isLoading ? "加载中…" : "暂无工作空间，请在侧边栏创建"}
-          </div>
-        )}
-      </PopoverContent>
-    </Popover>
-  )
-}
-
-export { ChatInputBar }
+export { ChatInputBar, type ChatInputBarHandle }

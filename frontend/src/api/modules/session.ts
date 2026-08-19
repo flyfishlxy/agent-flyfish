@@ -7,7 +7,6 @@ export interface SessionItem {
   userId: string
   threadId: string
   title: string | null
-  workspaceId: string | null
   lastActiveTime: string
   gmtCreated: string
 }
@@ -23,8 +22,6 @@ export interface SessionPageResult {
 export interface SessionPageQuery extends Record<string, unknown> {
   pageNumber: number
   pageSize: number
-  /** 可选：按工作空间过滤 */
-  workspaceId?: string | number | null
 }
 
 // ─── 聊天消息详情类型（对应后端 AgentscopeChatMessageDetailVO） ────────────────

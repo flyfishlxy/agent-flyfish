@@ -4,7 +4,6 @@ import { get } from "../request"
 
 export interface SearchResult {
   conversations: SearchConversation[]
-  workspaces: SearchWorkspace[]
 }
 
 export interface SearchConversation {
@@ -16,19 +15,6 @@ export interface SearchConversation {
   status: string
   lastMessageAt: string | null
   messageCount: number
-  workspaceId: string | null
-  gmtCreated: string
-}
-
-export interface SearchWorkspace {
-  id: string
-  userId: string
-  name: string
-  path: string
-  icon: string
-  color: string
-  description: string
-  sortOrder: number
   gmtCreated: string
 }
 

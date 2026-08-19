@@ -92,31 +92,6 @@ public class McpProperties {
         private Map<String, String> queryParams = new HashMap<>();
 
         /**
-         * 工具白名单。
-         */
-        private List<String> enableTools = new ArrayList<>();
-
-        /**
-         * 工具黑名单。
-         */
-        private List<String> disableTools = new ArrayList<>();
-
-        /**
-         * 可选工具组名。
-         */
-        private String group;
-
-        /**
-         * 工具组描述。
-         */
-        private String groupDescription;
-
-        /**
-         * 创建工具组时是否默认激活。
-         */
-        private Boolean activeGroup;
-
-        /**
          * 协议版本白名单，空则继承全局配置。
          */
         private List<String> protocolVersions = new ArrayList<>();

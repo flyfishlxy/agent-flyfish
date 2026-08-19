@@ -47,11 +47,11 @@ export function useChatHistory(): UseChatHistoryReturn {
  * 将后端返回的 ChatMessageDetailItem[] 转换为前端 ChatItem[]。
  *
  * 转换规则：
- *  - role=USER      → UserMessage
- *  - role=ASSISTANT → AgentTurn（按 runId 分组）
+ *  - 两条 USER 消息之间的所有 ASSISTANT/TOOL 合并为一个 AgentTurn
+ *    （后端不存 runId，按 USER 切分 round，视觉与流式一致）
  *    - thinking 块  → ReasoningStep
  *    - text 块      → AssistantStep
- *    - tool_use 块  → ToolCallStep（args = content 字段，即 input 的 JSON 字符串）
+ *    - tool_use 块  → ToolCallStep（args 取 content 字段，即 input 的 JSON 字符串）
  *  - role=TOOL      → 找到对应 ToolCallStep（按 toolCallId），写入 result
  *                     TOOL 消息本身不单独渲染，附加到所属 AgentTurn
  */
@@ -67,111 +67,150 @@ function convertToChatItems(records: ChatMessageDetailItem[]): ChatItem[] {
     return a.messageIndex - b.messageIndex
   })
 
-  // key = runId → AgentTurn（用于追加 steps）
-  const turnMap = new Map<string, AgentTurn>()
+  // ─── Round 切分策略 ────────────────────────────────────────────────────────
+  //
+  // 历史接口返回的每条 ASSISTANT / TOOL 是数据库里的独立行（MessagePO），
+  // 后端不存 runId，UI 上不能按"每个 record 一个 turn"渲染，否则 5 轮 ReAct
+  // 会渲染出 5 个 trigger 胶囊堆叠。
+  //
+  // 正确做法：按 USER 消息切分回合，两个 USER 之间的所有 ASSISTANT/TOOL
+  // 合并为一个 AgentTurn，与流式模式的视觉一致。
+
+  // 标记每条 record 是否为 USER
+  const userIdxSet = new Set<number>()
+  for (let i = 0; i < sorted.length; i++) {
+    const msg = sorted[i].messages
+    const role = (msg.role ?? sorted[i].role ?? "").toUpperCase()
+    if (role === "USER") userIdxSet.add(i)
+  }
+
+  // key = "归属的 USER 在 sorted 中的索引" → AgentTurn
+  // 0/负数 → 第一个 USER 之前的孤立消息，单独用 "__orphan__" 桶兜底
+  const turnMap = new Map<number, AgentTurn>()
   // key = toolCallId → ToolCallStep（用于写入 tool_result）
   const toolCallStepMap = new Map<string, ToolCallStep>()
 
-  for (const record of sorted) {
+  /** 把 record 的 content blocks 追加到 turn.steps */
+  const appendToTurn = (turn: AgentTurn, record: ChatMessageDetailItem) => {
     const msg = record.messages
-    const role = (msg.role ?? record.role ?? "").toUpperCase()
-    const timeStr = formatTimestamp(record.messageTime || msg.timestamp)
+    for (const block of msg.content ?? []) {
+      if (block.type === "thinking" && block.thinking) {
+        turn.steps.push({
+          kind: "reasoning",
+          id: `${record.id}-thinking`,
+          content: block.thinking,
+          status: "done",
+        } satisfies ReasoningStep)
 
-    if (role === "USER") {
-      items.push({
-        kind: "user",
-        id: record.id,
-        content: extractTextContent(msg.content),
-        timestamp: timeStr,
-      } satisfies UserMessage)
+      } else if (block.type === "text" && block.text) {
+        turn.steps.push({
+          kind: "assistant",
+          id: `${record.id}-text`,
+          content: block.text,
+          status: "done",
+        } satisfies AssistantStep)
 
-    } else if (role === "ASSISTANT") {
-      // 按 runId 分组：同一 runId 的 ASSISTANT 消息合并到同一个 AgentTurn
-      // 若 runId 为空，每条 ASSISTANT 消息独立创建一个 AgentTurn（避免所有回复挤在一起）
-      const effectiveRunId = record.runId || `__single__${record.id}`
-      let turn = turnMap.get(effectiveRunId)
-      if (!turn) {
-        turn = { id: effectiveRunId, steps: [], status: "done", timestamp: timeStr }
-        turnMap.set(effectiveRunId, turn)
-        items.push(turn)
-      }
-
-      for (const block of msg.content ?? []) {
-        if (block.type === "thinking" && block.thinking) {
-          turn.steps.push({
-            kind: "reasoning",
-            id: `${record.id}-thinking`,
-            content: block.thinking,
-            status: "done",
-          } satisfies ReasoningStep)
-
-        } else if (block.type === "text" && block.text) {
-          turn.steps.push({
-            kind: "assistant",
-            id: `${record.id}-text`,
-            content: block.text,
-            status: "done",
-          } satisfies AssistantStep)
-
-        } else if (block.type === "tool_use" && block.id && block.name) {
-          // 去重：同一 toolCallId 的 tool_use 只创建一次 step
-          // （后端 suspended 恢复时会重复输出同一 tool_use 块）
-          if (toolCallStepMap.has(block.id)) continue
-
-          // tool_use 块：args 优先用 content 字段（已是 JSON 字符串），
-          // 兜底用 JSON.stringify(input)
-          const args = block.content ?? (block.input ? JSON.stringify(block.input) : "")
-          const step: ToolCallStep = {
-            kind: "toolcall",
-            id: block.id,
-            toolName: block.name,
-            args,
-            status: "done",
-          }
-          turn.steps.push(step)
-          // 注册到 toolCallStepMap，供后续 TOOL 消息写入 result
-          toolCallStepMap.set(block.id, step)
-
-        } else if (block.type === "tool_result" && block.id) {
-          // ASSISTANT 消息中内嵌的 tool_result（如 suspended 占位），
-          // 跳过 "[Awaiting external execution]" 占位结果，等待真实 TOOL 消息写入
-          const text = extractToolResultText(block.output)
-          if (text === "[Awaiting external execution]") continue
-          const existingStep = toolCallStepMap.get(block.id)
-          if (existingStep && text) {
-            existingStep.result = text
-          }
+      } else if (block.type === "tool_use" && block.id && block.name) {
+        if (toolCallStepMap.has(block.id)) continue
+        const args = block.content ?? (block.input ? JSON.stringify(block.input) : "")
+        const step: ToolCallStep = {
+          kind: "toolcall",
+          id: block.id,
+          toolName: block.name,
+          args,
+          status: "done",
         }
-      }
+        turn.steps.push(step)
+        toolCallStepMap.set(block.id, step)
 
-    } else if (role === "TOOL") {
-      // TOOL 消息：找到对应的 ToolCallStep，写入 result，不单独渲染
-      for (const block of msg.content ?? []) {
-        if (block.type === "tool_result" && block.id) {
-          const step = toolCallStepMap.get(block.id)
-          if (step) {
-            // output 是 [{type:"text", text:"..."}] 数组，取第一个 text
-            const resultText = extractToolResultText(block.output)
-            step.result = resultText
-          }
-        }
-      }
-
-      // 解析 metadata.toolResultDetail，为子智能体调用重建 SubAgentData
-      const toolResultDetail = msg.metadata?.toolResultDetail as ToolResultDetailItem[] | undefined
-      if (toolResultDetail?.length) {
-        for (const detail of toolResultDetail) {
-          const step = toolCallStepMap.get(detail.id)
-          if (step && step.toolName.startsWith("agent_")) {
-            const subAgentData = buildSubAgentDataFromDetail(detail)
-            // 子智能体最终输出取自外层 TOOL 消息的 tool_result（即 step.result）
-            subAgentData.outputText = step.result || undefined
-            step.subAgent = subAgentData
-          }
+      } else if (block.type === "tool_result" && block.id) {
+        // 内嵌 tool_result（如 suspended 占位），跳过非真实结果
+        const text = extractToolResultText(block.output)
+        if (text === "[Awaiting external execution]") continue
+        const existingStep = toolCallStepMap.get(block.id)
+        if (existingStep && text) {
+          existingStep.result = text
         }
       }
     }
-    // SYSTEM 等其他角色暂不渲染
+  }
+
+  /** 找到 i 之前最近的 USER index；不存在时返回 -1 */
+  const findNearestUserIdx = (i: number): number => {
+    for (let j = i; j >= 0; j--) {
+      if (userIdxSet.has(j)) return j
+    }
+    return -1
+  }
+
+  // 第一遍：构建 turnMap，并把所有非 USER 消息归到对应 USER 的 turn
+  for (let i = 0; i < sorted.length; i++) {
+    const record = sorted[i]
+    const msg = record.messages
+    const role = (msg.role ?? record.role ?? "").toUpperCase()
+    if (role === "USER") continue
+
+    const ownerIdx = findNearestUserIdx(i)
+    if (ownerIdx < 0) continue // 孤儿（首个 USER 之前的回复），丢弃
+
+    let turn = turnMap.get(ownerIdx)
+    if (!turn) {
+      turn = {
+        id: `${sorted[ownerIdx].id}-turn`,
+        steps: [],
+        status: "done",
+        timestamp: formatTimestamp(sorted[ownerIdx].messageTime || sorted[ownerIdx].messages.timestamp),
+      }
+      turnMap.set(ownerIdx, turn)
+    }
+    appendToTurn(turn, record)
+  }
+
+  // 第二遍：写入独立 TOOL 消息的 tool_result 与子智能体 SubAgentData
+  for (let i = 0; i < sorted.length; i++) {
+    const record = sorted[i]
+    const msg = record.messages
+    const role = (msg.role ?? record.role ?? "").toUpperCase()
+    if (role !== "TOOL") continue
+
+    for (const block of msg.content ?? []) {
+      if (block.type === "tool_result" && block.id) {
+        const step = toolCallStepMap.get(block.id)
+        if (step) step.result = extractToolResultText(block.output)
+      }
+    }
+
+    const toolResultDetail = msg.metadata?.toolResultDetail as ToolResultDetailItem[] | undefined
+    if (toolResultDetail?.length) {
+      for (const detail of toolResultDetail) {
+        const step = toolCallStepMap.get(detail.id)
+        if (step && step.toolName.startsWith("agent_")) {
+          const subAgentData = buildSubAgentDataFromDetail(detail)
+          subAgentData.outputText = step.result || undefined
+          step.subAgent = subAgentData
+        }
+      }
+    }
+  }
+
+  // 第三遍：按时间顺序产出 items。
+  // USER 后才 push 它归属的 turn（如果有 steps），保证 user→turn 配对。
+  // 末尾若还有 turn（最后一条 USER 还没配对）也要 push。
+  for (let i = 0; i < sorted.length; i++) {
+    const record = sorted[i]
+    const msg = record.messages
+    const role = (msg.role ?? record.role ?? "").toUpperCase()
+    if (role !== "USER") continue
+
+    items.push({
+      kind: "user",
+      id: record.id,
+      content: extractTextContent(msg.content),
+      timestamp: formatTimestamp(record.messageTime || msg.timestamp),
+    } satisfies UserMessage)
+
+    const turn = turnMap.get(i)
+    if (turn && turn.steps.length > 0) items.push(turn)
   }
 
   return items

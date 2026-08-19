@@ -92,7 +92,7 @@ tool（AI 工具定义：HITL / 时间）←── biz（数据访问：原生 M
 - 前端开发端口：**5173**（Vite dev server，代理 API 到后端 9977）
 - Context Path：`/agent-flyfish`
 - 默认 Profile：`dev`
-- 本地覆盖配置：创建 `application-local.yml`（已被 `.gitignore` 排除）
+- 本地覆盖配置：创建 `application-local.properties`（已被 `.gitignore` 排除）
 - 必需外部依赖：DashScope API Key、MySQL、Node.js 20+（前端构建）
 - 本地登录认证：前端采用本地登录模式，用户信息存储在 localStorage
 

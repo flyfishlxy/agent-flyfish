@@ -1,5 +1,6 @@
 ---
 name: health-plan-generation
+display-name: 健康管理方案生成
 description: 根据用户健康数据生成个性化健康管理方案（饮食控制、运动处方、用药管理），输出结构化可执行的方案文档
 license: MIT
 metadata:

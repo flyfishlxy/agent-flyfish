@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import {
   Clock,
   Play,
@@ -6,6 +6,7 @@ import {
   Plus,
   Trash2,
   ChevronRight,
+  ChevronDown,
   ArrowLeft,
   Zap,
   MessageSquare,
@@ -13,7 +14,14 @@ import {
   CheckCircle2,
   XCircle,
   Loader2,
+  Copy,
+  Check,
+  CalendarClock,
+  Timer,
 } from "lucide-react"
+import ReactMarkdown from "react-markdown"
+import remarkGfm from "remark-gfm"
+import { toast } from "sonner"
 import { AppShell } from "@/components/layouts/app-shell"
 import {
   fetchAutomations,
@@ -22,35 +30,46 @@ import {
   toggleAutomation,
   triggerAutomationRun,
   fetchAutomationRuns,
+  fetchAutomationRunStats,
+  deleteAutomationRun,
   type AutomationTask,
   type AutomationRun,
+  type AutomationRunStats,
 } from "@/api"
 import { Button } from "@/components/ui/button"
 
 const SCHEDULE_PRESETS = [
-  { label: "每小时", schedule: "0 */1 * * *" },
-  { label: "每 6 小时", schedule: "0 */6 * * *" },
-  { label: "每天 09:00", schedule: "0 9 * * *" },
-  { label: "每天 18:00", schedule: "0 18 * * *" },
-  { label: "每周一 09:00", schedule: "0 9 * * 1" },
-  { label: "每月 1 日", schedule: "0 9 1 * *" },
+  { label: "每小时", schedule: "0 0 * * * *" },
+  { label: "每 6 小时", schedule: "0 0 */6 * * *" },
+  { label: "每天 09:00", schedule: "0 0 9 * * *" },
+  { label: "每天 18:00", schedule: "0 0 18 * * *" },
+  { label: "每周一 09:00", schedule: "0 0 9 * * 1" },
+  { label: "每月 1 日", schedule: "0 0 9 1 * *" },
 ]
+
+const RUN_STATUS_FILTERS = [
+  { key: "", label: "全部" },
+  { key: "running", label: "运行中" },
+  { key: "completed", label: "已完成" },
+  { key: "failed", label: "失败" },
+] as const
+
+const PAGE_SIZE = 20
 
 function AutomationPage() {
   const [tasks, setTasks] = useState<AutomationTask[]>([])
   const [loading, setLoading] = useState(true)
   const [showCreate, setShowCreate] = useState(false)
   const [selectedTask, setSelectedTask] = useState<AutomationTask | null>(null)
-  const [runs, setRuns] = useState<AutomationRun[]>([])
 
-  const loadTasks = () => {
+  const loadTasks = useCallback(() => {
     fetchAutomations()
       .then(setTasks)
       .catch(() => {})
       .finally(() => setLoading(false))
-  }
+  }, [])
 
-  useEffect(() => { loadTasks() }, [])
+  useEffect(() => { loadTasks() }, [loadTasks])
 
   const handleToggle = async (id: string) => {
     try {
@@ -68,21 +87,8 @@ function AutomationPage() {
     } catch {}
   }
 
-  const handleTrigger = async (id: string) => {
-    try {
-      await triggerAutomationRun(id)
-      loadTasks()
-      if (selectedTask?.id === id) loadRuns(id)
-    } catch {}
-  }
-
   const handleSelectTask = (task: AutomationTask) => {
     setSelectedTask(task)
-    loadRuns(task.id)
-  }
-
-  const loadRuns = (id: string) => {
-    fetchAutomationRuns(id).then(setRuns).catch(() => {})
   }
 
   const handleCreated = (task: AutomationTask) => {
@@ -201,11 +207,10 @@ function AutomationPage() {
               />
             ) : selectedTask ? (
               <AutomationDetailPanel
+                key={selectedTask.id}
                 task={selectedTask}
-                runs={runs}
                 onToggle={() => handleToggle(selectedTask.id)}
                 onDelete={() => handleDelete(selectedTask.id)}
-                onTrigger={() => handleTrigger(selectedTask.id)}
                 onBack={() => setSelectedTask(null)}
               />
             ) : (
@@ -253,6 +258,7 @@ function CreateAutomationPanel({
         prompt: prompt.trim(),
       })
       onCreated(task)
+      toast.success("任务创建成功")
     } catch {
     } finally {
       setSubmitting(false)
@@ -273,7 +279,6 @@ function CreateAutomationPanel({
       <p className="mt-1 text-sm text-muted-foreground">安排定时任务，让智能体自动执行重复性工作</p>
 
       <div className="mt-8 space-y-6">
-        {/* Name */}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">任务名称</label>
           <input
@@ -285,7 +290,6 @@ function CreateAutomationPanel({
           />
         </div>
 
-        {/* Type */}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">任务类型</label>
           <div className="flex gap-3">
@@ -316,7 +320,6 @@ function CreateAutomationPanel({
           </div>
         </div>
 
-        {/* Schedule */}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">调度频率</label>
           <div className="flex flex-wrap gap-2">
@@ -336,7 +339,6 @@ function CreateAutomationPanel({
           </div>
         </div>
 
-        {/* Description */}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">描述（可选）</label>
           <input
@@ -348,7 +350,6 @@ function CreateAutomationPanel({
           />
         </div>
 
-        {/* Prompt */}
         <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">任务提示词</label>
           <textarea
@@ -363,7 +364,6 @@ function CreateAutomationPanel({
           </p>
         </div>
 
-        {/* Submit */}
         <div className="flex justify-end gap-3 pt-4">
           <Button variant="outline" onClick={onCancel}>
             取消
@@ -381,20 +381,91 @@ function CreateAutomationPanel({
 
 function AutomationDetailPanel({
   task,
-  runs,
   onToggle,
   onDelete,
-  onTrigger,
   onBack,
 }: {
   task: AutomationTask
-  runs: AutomationRun[]
   onToggle: () => void
   onDelete: () => void
-  onTrigger: () => void
   onBack: () => void
 }) {
   const isActive = task.status === "active"
+  const [statusFilter, setStatusFilter] = useState("")
+  const [page, setPage] = useState(1)
+  const [runs, setRuns] = useState<AutomationRun[]>([])
+  const [total, setTotal] = useState(0)
+  const [expandedRun, setExpandedRun] = useState<string | null>(null)
+  const [stats, setStats] = useState<AutomationRunStats | null>(null)
+  const [taskStats, setTaskStats] = useState({
+    total: task.totalRuns,
+    success: task.successRuns,
+    failed: task.failedRuns,
+  })
+  const pollingRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const loadRuns = useCallback(async (status: string, p: number) => {
+    try {
+      const resp = await fetchAutomationRuns(task.id, { status: status || undefined, page: p, size: PAGE_SIZE })
+      setRuns(resp.items)
+      setTotal(resp.total)
+    } catch {}
+  }, [task.id])
+
+  const loadStats = useCallback(async () => {
+    try {
+      const s = await fetchAutomationRunStats(task.id)
+      setStats(s)
+      setTaskStats({ total: s.total, success: s.success, failed: s.failed })
+    } catch {}
+  }, [task.id])
+
+  // 初次 + 筛选/分页变化时加载
+  useEffect(() => {
+    loadRuns(statusFilter, page)
+  }, [statusFilter, page, loadRuns])
+
+  useEffect(() => {
+    loadStats()
+  }, [loadStats])
+
+  // 运行中自动轮询
+  useEffect(() => {
+    const hasRunning = runs.some((r) => r.status === "running")
+    if (!hasRunning) return
+    pollingRef.current = setTimeout(() => {
+      loadRuns(statusFilter, page)
+      loadStats()
+    }, 3000)
+    return () => {
+      if (pollingRef.current) clearTimeout(pollingRef.current)
+    }
+  }, [runs, statusFilter, page, loadRuns, loadStats])
+
+  const handleDeleteRun = async (runId: string) => {
+    try {
+      await deleteAutomationRun(task.id, runId)
+      setRuns((prev) => prev.filter((r) => r.id !== runId))
+      setTotal((t) => Math.max(0, t - 1))
+      toast.success("运行记录已删除")
+    } catch {}
+  }
+
+  const handleTrigger = async () => {
+    try {
+      const newRun = await triggerAutomationRun(task.id)
+      toast.success("已触发执行")
+      // 重置筛选/分页，确保新记录可见
+      setStatusFilter("")
+      setPage(1)
+      // 乐观更新：立即把新 running 记录插到列表顶部（0 延迟显示）
+      setRuns((prev) => [newRun, ...prev.filter((r) => r.id !== newRun.id)])
+      setTotal((t) => t + 1)
+      loadStats()
+    } catch {}
+  }
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
     <div className="px-8 py-8">
@@ -431,7 +502,7 @@ function AutomationDetailPanel({
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={onTrigger} className="gap-1.5">
+          <Button variant="outline" size="sm" onClick={handleTrigger} className="gap-1.5">
             <Play className="size-3.5" />
             立即执行
           </Button>
@@ -449,11 +520,25 @@ function AutomationDetailPanel({
       <div className="mt-8 grid grid-cols-4 gap-4">
         <StatCard label="调度频率" value={task.scheduleLabel} />
         <StatCard label="任务类型" value={task.type === "conversation" ? "对话自动化" : "独立自动化"} />
-        <StatCard label="总执行次数" value={String(task.totalRuns)} />
+        <StatCard label="总执行次数" value={String(taskStats.total)} />
         <StatCard
           label="成功率"
-          value={task.totalRuns > 0 ? `${Math.round((task.successRuns / task.totalRuns) * 100)}%` : "—"}
+          value={taskStats.total > 0 ? `${Math.round((taskStats.success / taskStats.total) * 100)}%` : "—"}
         />
+        {isActive && task.nextRunAt && (
+          <StatCard
+            label="下次执行"
+            value={formatTime(task.nextRunAt)}
+            icon={<CalendarClock className="size-3.5 text-muted-foreground" />}
+          />
+        )}
+        {stats && stats.avgDurationMs > 0 && (
+          <StatCard
+            label="平均耗时"
+            value={formatDuration(stats.avgDurationMs)}
+            icon={<Timer className="size-3.5 text-muted-foreground" />}
+          />
+        )}
       </div>
 
       {/* Prompt */}
@@ -466,38 +551,54 @@ function AutomationDetailPanel({
 
       {/* Run History */}
       <div className="mt-8">
-        <h3 className="mb-3 text-sm font-semibold text-foreground">运行记录</h3>
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-foreground">运行记录</h3>
+          <div className="flex items-center gap-1 rounded-lg bg-muted p-0.5">
+            {RUN_STATUS_FILTERS.map((f) => (
+              <button
+                key={f.key}
+                onClick={() => { setStatusFilter(f.key); setPage(1) }}
+                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                  statusFilter === f.key ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {runs.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border/50 py-10 text-center text-sm text-muted-foreground">
-            暂无运行记录
+            {statusFilter ? "该状态下暂无运行记录" : "暂无运行记录"}
           </div>
         ) : (
           <div className="space-y-2">
-            {runs.map((run) => {
-              const statusConfig = {
-                running: { icon: Loader2, color: "text-blue-500", bg: "bg-blue-50", label: "运行中", spin: true },
-                completed: { icon: CheckCircle2, color: "text-green-600", bg: "bg-green-50", label: "已完成", spin: false },
-                failed: { icon: XCircle, color: "text-red-500", bg: "bg-red-50", label: "失败", spin: false },
-              }[run.status] || { icon: Loader2, color: "text-gray-400", bg: "bg-gray-50", label: run.status, spin: false }
-              const StatusIcon = statusConfig.icon
-              return (
-                <div
-                  key={run.id}
-                  className="flex items-center gap-3 rounded-lg border border-border/40 bg-card px-4 py-3"
-                >
-                  <div className={`flex size-7 items-center justify-center rounded-full ${statusConfig.bg}`}>
-                    <StatusIcon className={`size-3.5 ${statusConfig.color} ${statusConfig.spin ? "animate-spin" : ""}`} />
-                  </div>
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className={`text-xs font-medium ${statusConfig.color}`}>{statusConfig.label}</span>
-                      <span className="text-xs text-muted-foreground">{formatTime(run.startedAt)}</span>
-                    </div>
-                    {run.result && <p className="mt-0.5 text-xs text-muted-foreground">{run.result}</p>}
-                  </div>
-                </div>
-              )
-            })}
+            {runs.map((run) => (
+              <RunItem
+                key={run.id}
+                run={run}
+                expanded={expandedRun === run.id}
+                onToggle={() => setExpandedRun((prev) => (prev === run.id ? null : run.id))}
+                onDelete={() => handleDeleteRun(run.id)}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
+            <span>共 {total} 条记录</span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                上一页
+              </Button>
+              <span className="px-2">{page} / {totalPages}</span>
+              <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                下一页
+              </Button>
+            </div>
           </div>
         )}
       </div>
@@ -505,10 +606,136 @@ function AutomationDetailPanel({
   )
 }
 
-function StatCard({ label, value }: { label: string; value: string }) {
+/* ─── Run Item ──────────────────────────────────────────────────── */
+
+function RunItem({
+  run,
+  expanded,
+  onToggle,
+  onDelete,
+}: {
+  run: AutomationRun
+  expanded: boolean
+  onToggle: () => void
+  onDelete: () => void
+}) {
+  const [copied, setCopied] = useState(false)
+
+  const statusConfig = {
+    running: { icon: Loader2, color: "text-blue-500", bg: "bg-blue-50", label: "运行中", spin: true },
+    completed: { icon: CheckCircle2, color: "text-green-600", bg: "bg-green-50", label: "已完成", spin: false },
+    failed: { icon: XCircle, color: "text-red-500", bg: "bg-red-50", label: "失败", spin: false },
+  }[run.status] || { icon: Loader2, color: "text-gray-400", bg: "bg-gray-50", label: run.status, spin: false }
+  const StatusIcon = statusConfig.icon
+
+  const handleCopy = async () => {
+    if (!run.output) return
+    try {
+      await navigator.clipboard.writeText(run.output)
+      setCopied(true)
+      toast.success("已复制到剪贴板")
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      toast.error("复制失败")
+    }
+  }
+
+  return (
+    <div className="rounded-lg border border-border/40 bg-card">
+      <button
+        onClick={onToggle}
+        className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30"
+      >
+        <div className={`flex size-7 shrink-0 items-center justify-center rounded-full ${statusConfig.bg}`}>
+          <StatusIcon className={`size-3.5 ${statusConfig.color} ${statusConfig.spin ? "animate-spin" : ""}`} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className={`text-xs font-medium ${statusConfig.color}`}>{statusConfig.label}</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                run.triggerType === "scheduled" ? "bg-purple-50 text-purple-600" : "bg-gray-100 text-gray-500"
+              }`}
+            >
+              {run.triggerType === "scheduled" ? "定时" : "手动"}
+            </span>
+            <span className="text-xs text-muted-foreground">{formatTime(run.startedAt)}</span>
+            {run.durationMs != null && (
+              <span className="text-xs text-muted-foreground/60">· {formatDuration(run.durationMs)}</span>
+            )}
+          </div>
+          {run.result && <p className="mt-0.5 truncate text-xs text-muted-foreground">{run.result}</p>}
+        </div>
+        {expanded ? (
+          <ChevronDown className="size-4 text-muted-foreground/50" />
+        ) : (
+          <ChevronRight className="size-4 text-muted-foreground/50" />
+        )}
+      </button>
+
+      {expanded && (
+        <div className="border-t border-border/40 px-4 py-4">
+          <div className="mb-3 flex items-center justify-between">
+            <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+              {run.completedAt && <span>结束: {formatTime(run.completedAt)}</span>}
+              {run.agentId && <span>智能体: {run.agentId}</span>}
+            </div>
+            <div className="flex items-center gap-2">
+              {run.output && (
+                <Button variant="outline" size="sm" onClick={handleCopy} className="h-7 gap-1.5 px-2 text-xs">
+                  {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+                  {copied ? "已复制" : "复制结果"}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={onDelete} className="h-7 gap-1.5 px-2 text-xs text-destructive hover:text-destructive">
+                <Trash2 className="size-3" />
+                删除
+              </Button>
+            </div>
+          </div>
+
+          {run.status === "failed" && run.error ? (
+            <div className="rounded-lg bg-red-50 p-3 text-xs text-red-600 ring-1 ring-red-100">
+              <div className="mb-1 font-medium">执行失败</div>
+              <div className="whitespace-pre-wrap break-words">{run.error}</div>
+            </div>
+          ) : run.output ? (
+            <MarkdownContent content={run.output} />
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {run.status === "running" ? "正在执行中…" : "无输出内容"}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ─── Markdown 渲染 ──────────────────────────────────────────────── */
+
+function MarkdownContent({ content }: { content: string }) {
+  return (
+    <div
+      className="prose prose-sm max-w-none break-words text-foreground
+        [&>*:first-child]:mt-0 [&>*:last-child]:mb-0
+        [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-xs [&_code]:font-mono
+        [&_pre]:rounded-lg [&_pre]:bg-[#1e1e2e] [&_pre]:p-3 [&_pre]:text-xs [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-[#cdd6f4]"
+    >
+      <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+    </div>
+  )
+}
+
+/* ─── 辅助 ──────────────────────────────────────────────────────── */
+
+function StatCard({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {
   return (
     <div className="rounded-xl border border-border/40 bg-card p-4">
-      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        {icon}
+        {label}
+      </div>
       <div className="mt-1 text-sm font-semibold text-foreground">{value}</div>
     </div>
   )
@@ -522,6 +749,12 @@ function formatTime(iso: string | null): string {
   } catch {
     return iso
   }
+}
+
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${ms}ms`
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`
+  return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`
 }
 
 export { AutomationPage }

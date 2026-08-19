@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.flyfish.agent.biz.dal.common.mapper.AutomationTaskMapper">
+
+    <resultMap id="BaseResultMap" type="com.flyfish.agent.biz.dal.common.model.po.AutomationTaskPO">
+        <result property="pkId" column="pk_id"/>
+        <result property="id" column="id"/>
+        <result property="userId" column="user_id"/>
+        <result property="name" column="name"/>
+        <result property="description" column="description"/>
+        <result property="type" column="type"/>
+        <result property="schedule" column="schedule"/>
+        <result property="scheduleLabel" column="schedule_label"/>
+        <result property="prompt" column="prompt"/>
+        <result property="status" column="status"/>
+        <result property="totalRuns" column="total_runs"/>
+        <result property="successRuns" column="success_runs"/>
+        <result property="failedRuns" column="failed_runs"/>
+        <result property="lastRunAt" column="last_run_at"/>
+        <result property="gmtCreated" column="gmt_created"/>
+        <result property="gmtModified" column="gmt_modified"/>
+        <result property="isDeleted" column="is_deleted"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        pk_id, id, user_id, name, description, type, schedule, schedule_label, prompt,
+        status, total_runs, success_runs, failed_runs, last_run_at, gmt_created, gmt_modified, is_deleted
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="pkId" keyColumn="pk_id">
+        INSERT INTO automation_task (id, user_id, name, description, type, schedule, schedule_label,
+                                     prompt, status, total_runs, success_runs, failed_runs, last_run_at,
+                                     gmt_created, gmt_modified, is_deleted)
+        VALUES (#{id}, #{userId}, #{name}, #{description}, #{type}, #{schedule}, #{scheduleLabel},
+                #{prompt}, #{status}, #{totalRuns}, #{successRuns}, #{failedRuns}, #{lastRunAt},
+                #{gmtCreated}, #{gmtModified}, #{isDeleted})
+    </insert>
+
+    <select id="selectById" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM automation_task
+        WHERE id = #{id} AND is_deleted = 0
+    </select>
+
+    <select id="selectByUserId" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM automation_task
+        WHERE user_id = #{userId} AND is_deleted = 0
+        ORDER BY gmt_created DESC
+    </select>
+
+    <select id="selectAllActive" resultMap="BaseResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM automation_task
+        WHERE is_deleted = 0
+    </select>
+
+    <update id="updateById">
+        UPDATE automation_task
+        SET name           = #{name},
+            description    = #{description},
+            type           = #{type},
+            schedule       = #{schedule},
+            schedule_label = #{scheduleLabel},
+            prompt         = #{prompt},
+            status         = #{status},
+            gmt_modified   = #{gmtModified}
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <update id="updateRunStats">
+        UPDATE automation_task
+        SET total_runs   = #{totalRuns},
+            success_runs = #{successRuns},
+            failed_runs  = #{failedRuns},
+            last_run_at  = #{lastRunAt},
+            gmt_modified = NOW()
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+    <update id="deleteById">
+        UPDATE automation_task
+        SET is_deleted = 1, gmt_modified = NOW()
+        WHERE id = #{id} AND is_deleted = 0
+    </update>
+
+</mapper>

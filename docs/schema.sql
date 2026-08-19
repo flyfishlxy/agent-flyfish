@@ -169,3 +169,59 @@ CREATE TABLE IF NOT EXISTS `platform_workspace` (
     UNIQUE KEY `uk_id` (`id`),
     KEY `idx_workspace_user` (`user_id`, `is_deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='工作空间表';
+
+-- ============================================================================
+-- 8. automation_task  自动化任务表
+-- 用途: 管理定时/周期自动化任务
+-- 引用: AutomationStoreService, AutomationController
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS `automation_task` (
+    `pk_id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+    `id`             VARCHAR(64)  NOT NULL COMMENT '业务主键（ULID）',
+    `user_id`        VARCHAR(64)  NOT NULL COMMENT '所属用户ID',
+    `name`           VARCHAR(128) NOT NULL COMMENT '任务名称',
+    `description`    TEXT         DEFAULT NULL COMMENT '任务描述',
+    `type`           VARCHAR(32)  NOT NULL DEFAULT 'standalone' COMMENT 'standalone=独立自动化 / conversation=对话自动化',
+    `schedule`       VARCHAR(64)  NOT NULL COMMENT 'cron 表达式',
+    `schedule_label` VARCHAR(128) DEFAULT NULL COMMENT '调度描述',
+    `prompt`         TEXT         NOT NULL COMMENT '任务提示词',
+    `status`         VARCHAR(16)  NOT NULL DEFAULT 'active' COMMENT 'active / paused',
+    `total_runs`     INT          NOT NULL DEFAULT 0 COMMENT '总执行次数',
+    `success_runs`   INT          NOT NULL DEFAULT 0 COMMENT '成功次数',
+    `failed_runs`    INT          NOT NULL DEFAULT 0 COMMENT '失败次数',
+    `last_run_at`    DATETIME     DEFAULT NULL COMMENT '最近执行时间',
+    `gmt_created`    DATETIME     NOT NULL COMMENT '创建时间',
+    `gmt_modified`   DATETIME     NOT NULL COMMENT '修改时间',
+    `is_deleted`     TINYINT      NOT NULL DEFAULT 0 COMMENT '1=已删除 0=未删除',
+    PRIMARY KEY (`pk_id`),
+    UNIQUE KEY `uk_id` (`id`),
+    KEY `idx_user` (`user_id`, `is_deleted`),
+    KEY `idx_status` (`status`, `is_deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='自动化任务表';
+
+-- ============================================================================
+-- 9. automation_run  自动化运行记录表
+-- 用途: 记录自动化任务每次执行的详情与结果
+-- 引用: AutomationStoreService, AutomationController
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS `automation_run` (
+    `pk_id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+    `id`            VARCHAR(64)  NOT NULL COMMENT '业务主键（ULID）',
+    `task_id`       VARCHAR(64)  NOT NULL COMMENT '所属任务ID',
+    `user_id`       VARCHAR(64)  NOT NULL COMMENT '所属用户ID',
+    `status`        VARCHAR(16)  NOT NULL DEFAULT 'running' COMMENT 'running / completed / failed',
+    `output`        LONGTEXT     DEFAULT NULL COMMENT '智能体完整回复',
+    `result`        TEXT         DEFAULT NULL COMMENT '执行摘要',
+    `error`         TEXT         DEFAULT NULL COMMENT '失败错误信息',
+    `trigger_type`  VARCHAR(16)  NOT NULL DEFAULT 'manual' COMMENT 'manual / scheduled',
+    `thread_id`     VARCHAR(128) DEFAULT NULL COMMENT '关联会话 threadId',
+    `agent_id`      VARCHAR(64)  DEFAULT NULL COMMENT '执行的智能体ID',
+    `started_at`    DATETIME     DEFAULT NULL COMMENT '开始时间',
+    `completed_at`  DATETIME     DEFAULT NULL COMMENT '完成时间',
+    `duration_ms`   BIGINT       DEFAULT NULL COMMENT '耗时（毫秒）',
+    `gmt_created`   DATETIME     NOT NULL COMMENT '创建时间',
+    PRIMARY KEY (`pk_id`),
+    UNIQUE KEY `uk_id` (`id`),
+    KEY `idx_task_started` (`task_id`, `started_at`),
+    KEY `idx_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='自动化运行记录表';

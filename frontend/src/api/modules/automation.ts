@@ -4,6 +4,7 @@ import { get, post, put, del, patch } from "../request"
 
 export interface AutomationTask {
   id: string
+  userId?: string
   name: string
   description: string
   /** standalone=独立自动化 / conversation=对话自动化 */
@@ -16,12 +17,14 @@ export interface AutomationTask {
   prompt: string
   /** active / paused */
   status: "active" | "paused" | string
-  createdAt: string
-  updatedAt: string
   totalRuns: number
   successRuns: number
   failedRuns: number
   lastRunAt: string | null
+  createdAt: string
+  updatedAt: string
+  /** 下次执行时间（运行时计算） */
+  nextRunAt?: string | null
 }
 
 export interface AutomationRun {
@@ -29,9 +32,36 @@ export interface AutomationRun {
   taskId: string
   /** running / completed / failed */
   status: "running" | "completed" | "failed" | string
+  /** 完整智能体回复（Markdown） */
+  output: string | null
+  /** 执行摘要 */
   result: string | null
+  /** 失败错误信息 */
+  error: string | null
+  /** manual / scheduled */
+  triggerType: "manual" | "scheduled" | string
+  threadId: string | null
+  agentId: string | null
   startedAt: string
   completedAt: string | null
+  /** 耗时（毫秒） */
+  durationMs: number | null
+}
+
+export interface AutomationRunPage {
+  items: AutomationRun[]
+  total: number
+  page: number
+  size: number
+}
+
+export interface AutomationRunStats {
+  total: number
+  success: number
+  failed: number
+  avgDurationMs: number
+  successRate: number
+  recent: AutomationRun[]
 }
 
 export interface CreateAutomationRequest {
@@ -83,6 +113,25 @@ export async function triggerAutomationRun(id: string): Promise<AutomationRun> {
   return post<AutomationRun>(`/api/ai/automations/${id}/run`)
 }
 
-export async function fetchAutomationRuns(id: string): Promise<AutomationRun[]> {
-  return get<AutomationRun[]>(`/api/ai/automations/${id}/runs`)
+export async function fetchAutomationRuns(
+  id: string,
+  params?: { status?: string; page?: number; size?: number },
+): Promise<AutomationRunPage> {
+  return get<AutomationRunPage>(`/api/ai/automations/${id}/runs`, params as Record<string, unknown>)
+}
+
+export async function fetchAutomationRunDetail(taskId: string, runId: string): Promise<AutomationRun> {
+  return get<AutomationRun>(`/api/ai/automations/${taskId}/runs/${runId}`)
+}
+
+export async function deleteAutomationRun(taskId: string, runId: string): Promise<void> {
+  return del<void>(`/api/ai/automations/${taskId}/runs/${runId}`)
+}
+
+export async function fetchAutomationRunStats(id: string): Promise<AutomationRunStats> {
+  return get<AutomationRunStats>(`/api/ai/automations/${id}/stats`)
+}
+
+export async function fetchActiveRuns(): Promise<AutomationRun[]> {
+  return get<AutomationRun[]>("/api/ai/automations/runs/active")
 }

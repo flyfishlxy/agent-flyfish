@@ -22,6 +22,7 @@ import com.flyfish.agent.infrastructure.util.JackSonUtils;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.Event;
 import io.agentscope.core.agent.EventType;
+import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.agent.StreamOptions;
 import io.agentscope.core.agui.adapter.AguiAdapterConfig;
 import io.agentscope.core.agui.converter.AguiMessageConverter;
@@ -30,6 +31,7 @@ import io.agentscope.core.agui.model.RunAgentInput;
 import io.agentscope.core.message.*;
 import io.agentscope.core.util.JsonException;
 import io.agentscope.core.util.JsonUtils;
+import io.agentscope.harness.agent.HarnessAgent;
 import lombok.extern.slf4j.Slf4j;
 import reactor.core.publisher.Flux;
 
@@ -86,13 +88,27 @@ public class MyAguiAgentAdapter {
         // Track state for event conversion
         EventConversionState state = new EventConversionState(threadId, runId);
 
+        // v2：Agent 完全无状态，需显式传递 RuntimeContext 指定 sessionId / userId
+        RuntimeContext runtimeContext = new RuntimeContext.Builder()
+                .sessionId(threadId)
+                .userId(streamContent.getUserId())
+                .build();
+
+        Flux<AguiEvent> aguiEventFlux = null;
+        if (agent instanceof HarnessAgent harnessAgent) {
+            aguiEventFlux = harnessAgent.stream(msgs, options, runtimeContext)
+                    .concatMapIterable(event -> convertEvent2(event, state, streamContent));
+        }
+        if (aguiEventFlux == null) {
+            throw new IllegalArgumentException("Agent is not an instance of HarnessAgent");
+        }
+
         return Flux.concat(
                         // Emit RUN_STARTED
                         Flux.just(new AguiEvent.RunStarted(threadId, runId)),
                         // Stream agent events and convert to AG-UI events
                         // Use concatMapIterable to preserve strict event ordering
-                        agent.stream(msgs, options)
-                                .concatMapIterable(event -> convertEvent2(event, state, streamContent)),
+                        aguiEventFlux,
                         // Emit any pending end events and RUN_FINISHED
                         Flux.defer(() -> finishRun(state)))
                 .onErrorResume(
